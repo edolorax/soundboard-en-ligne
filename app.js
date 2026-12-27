@@ -346,6 +346,7 @@ function openMore(s) {
   $('#more-title').textContent = s.title;
   const body = $('#more-body');
   body.replaceChildren(
+    me.id === s.user_id ? el('button', { class: 'btn yellow wide edit', type: 'button', onclick: () => { $('#dlg-more').close(); editSound(s); } }, 'Modifier ce son') : '',
     ...folders.map(f => {
       const state = el('span'), row = el('button', { class: 'row', type: 'button', onclick: async () => {
         const k = fkey(f.id, s.id), on = !inFolder.has(k);
@@ -454,73 +455,175 @@ function setupEditor(form, cls, fallback) {
   $('.colors', form).append(el('div', {}, ...COLORS.map((c, i) => el('label', {},
     el('input', { type: 'radio', name: 'color', value: c, checked: i ? null : '', 'aria-label': c }), el('span', { class: 'c-' + c })))));
   const pad = $('.preview', form).appendChild(el('div', { class: 'pad ' + cls }));
-  let img = null, blob = null, turn = 0;
-  const paint = () => fillPad(pad, { color: form.color.value, text: form.title.value.trim() || fallback, img });
+  const drop = $('.drop-img', form);
+  let img = null, blob = null, turn = 0, changed = false;
+  const paint = () => { drop.hidden = !img; fillPad(pad, { color: form.color.value, text: form.title.value.trim() || fallback, img }); };
   form.addEventListener('input', paint);
+  drop.addEventListener('click', () => { turn++; form.image.value = ''; img = blob = null; changed = true; paint(); });
   form.image.addEventListener('change', async () => {
     const t = ++turn, file = form.image.files[0];
-    if (img) URL.revokeObjectURL(img);
-    img = blob = null; $('.error', form).textContent = '';
-    if (file) try {
+    $('.error', form).textContent = '';
+    if (!file) return;
+    try {
       const b = await squareImage(file);
       if (t !== turn) return;
-      blob = b; img = URL.createObjectURL(b);
+      blob = b; img = URL.createObjectURL(b); changed = true;
     } catch (e) { form.image.value = ''; $('.error', form).textContent = explain(e); }
     paint();
   });
-  return { reset() { form.reset(); turn++; img = blob = null; $('.error', form).textContent = ''; paint(); }, image: () => blob };
+  return {
+    reset(item) {
+      form.reset(); turn++; blob = null; changed = false; img = item ? imageOf(item) : null;
+      if (item) { form.title.value = item.title; form.color.value = item.color; }
+      $('.error', form).textContent = ''; paint();
+    },
+    image: () => blob, changed: () => changed,
+  };
 }
 const soundEd = setupEditor($('#sound-form'), '', 'Ton texte');
 const folderEd = setupEditor($('#folder-form'), 'folder', 'Mon dossier');
 
-let source = null, audioTurn = 0;
-const sf = $('#sound-form');
-function openSound() {
-  if (needAccount()) return;
-  soundEd.reset(); source = null; audioTurn++;
-  $('#trim').hidden = $('#listen').hidden = true;
+/* Extrait : la barre avance vite, l'onde et les boutons règlent au centième. */
+let source = null, newAudio = false, audioTurn = 0, editing = null, playedAt = 0;
+const sf = $('#sound-form'), wave = $('#wave'), VIEW = 7, LEAD = 1;
+const fr = n => n.toFixed(2).replace('.', ',');
+const startAt = () => +sf.start.value;
+function setSource(buf) {
+  source = buf;
+  $('#trim').hidden = !buf;
+  if (!buf) return;
+  sf.start.max = sf.exact.max = Math.max(0, Math.floor((buf.duration - .1) * 100) / 100);
+  setStart(0);
+}
+function setStart(v) {
+  sf.start.value = Math.min(+sf.start.max, Math.max(0, v || 0));
+  sf.exact.value = startAt().toFixed(2);
+  showStart();
+}
+function showStart() {
+  const end = Math.min(source.duration, startAt() + MAX);
+  $('#trim-out').textContent = `Extrait : de ${fr(startAt())} s à ${fr(end)} s (${fr(end - startAt())} s)`;
+  drawWave();
+}
+let frame = 0;
+function drawWave() { frame ||= requestAnimationFrame(() => { frame = 0; paintWave(); }); }
+function paintWave() {
+  const w = wave.clientWidth, h = 88, dpr = devicePixelRatio || 1;
+  if (!source || !w) return;
+  wave.width = w * dpr; wave.height = h * dpr;
+  const g = wave.getContext('2d'), data = source.getChannelData(0), rate = source.sampleRate;
+  const from = startAt() - LEAD, x = t => (t - from) / VIEW * w, end = Math.min(source.duration, startAt() + MAX);
+  g.scale(dpr, dpr);
+  g.fillStyle = '#fff'; g.fillRect(x(startAt()), 0, x(end) - x(startAt()), h);
+  for (let px = 0; px < w; px += 3) {
+    const t = from + px / w * VIEW, a = Math.floor(t * rate), b = Math.floor((t + 3 / w * VIEW) * rate);
+    if (a < 0 || a >= data.length) continue;
+    let peak = 0;
+    for (let i = a, step = Math.max(1, (b - a) >> 7); i < b && i < data.length; i += step) peak = Math.max(peak, Math.abs(data[i]));
+    const bar = Math.max(2, Math.min(1, peak) * (h - 12));
+    g.fillStyle = t >= startAt() - .001 && t < end ? '#d92316' : '#cf9a45';
+    g.fillRect(px, (h - bar) / 2, 2, bar);
+  }
+  g.fillStyle = '#3a0b06'; g.fillRect(x(startAt()) - 1, 0, 2, h);
+  if (playing.has('preview')) {
+    const t = playedAt + ctx.currentTime;
+    if (t < end) g.fillRect(x(t), 0, 2, h);
+    drawWave();
+  }
+}
+function preview() {
+  if (!source) return;
+  startBuffer('preview', source, startAt());
+  playedAt = startAt() - ctx.currentTime;
+  drawWave();
+}
+function openEditor(s) {
+  editing = s; soundEd.reset(s); newAudio = false; audioTurn++; setSource(null);
+  $('#sound-title').textContent = s ? 'Modifier le son' : 'Ajouter un son';
+  $('#sound-submit').textContent = s ? 'Enregistrer' : 'Publier le son';
+  $('#audio-label').textContent = s ? 'Remplacer le son (facultatif)' : 'Fichier audio';
+  sf.audio.required = !s;
+  if (s) sf.vis.value = s.is_public ? 'public' : 'private';
   $('#dlg-sound').showModal();
+}
+function openSound() { if (!needAccount()) openEditor(null); }
+async function editSound(s) {
+  audio(); openEditor(s);
+  const t = audioTurn;
+  try { const buf = await load(s); if (t === audioTurn) setSource(buf); }
+  catch { if (t === audioTurn) $('.error', sf).textContent = "Le son actuel n'a pas pu être chargé, mais tu peux modifier le reste."; }
 }
 sf.audio.addEventListener('change', async () => {
   const t = ++audioTurn, file = sf.audio.files[0];
-  stop('preview'); source = null; $('#trim').hidden = $('#listen').hidden = true; $('.error', sf).textContent = '';
-  if (!file) return;
+  stop('preview'); setSource(null); newAudio = false; $('.error', sf).textContent = '';
+  if (!file) { if (editing) load(editing).then(b => { if (t === audioTurn) setSource(b); }).catch(() => {}); return; }
+  newAudio = true;
   try {
     if (file.size > 40e6) throw oops('Ce fichier est trop lourd (40 Mo maximum).');
     let buf;
     try { buf = await audio().decodeAudioData(await file.arrayBuffer()); } catch { throw oops("Ce fichier audio n'est pas lisible. Essaie en MP3 ou WAV."); }
-    if (t !== audioTurn) return;
-    source = buf;
-    sf.start.max = Math.max(0, buf.duration - MAX); sf.start.value = 0; trimLabel();
-    $('#trim').hidden = buf.duration <= MAX + .02; $('#listen').hidden = false;
-  } catch (e) { if (t === audioTurn) { sf.audio.value = ''; $('.error', sf).textContent = explain(e); } }
+    if (t === audioTurn) setSource(buf);
+  } catch (e) { if (t === audioTurn) { sf.audio.value = ''; $('.error', sf).textContent = explain(e); sf.audio.dispatchEvent(new Event('retry')); } }
 });
-const trimLabel = () => { $('#trim-out').textContent = (+sf.start.value).toFixed(1).replace('.', ',') + ' s'; };
-sf.start.addEventListener('input', trimLabel);
-$('#listen').addEventListener('click', () => source && startBuffer('preview', source, +sf.start.value));
-$('#dlg-sound').addEventListener('close', () => stop('preview'));
+// Fichier refusé pendant une modification : on revient au son actuel.
+sf.audio.addEventListener('retry', () => {
+  newAudio = false; const t = audioTurn;
+  if (editing) load(editing).then(b => { if (t === audioTurn) setSource(b); }).catch(() => {});
+});
+sf.start.addEventListener('input', () => { stop('preview'); setStart(startAt()); });
+sf.start.addEventListener('change', preview);
+sf.exact.addEventListener('input', () => { stop('preview'); sf.start.value = Math.min(+sf.start.max, Math.max(0, +sf.exact.value || 0)); showStart(); });
+sf.exact.addEventListener('change', () => { setStart(startAt()); preview(); });
+sf.exact.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); setStart(startAt()); preview(); } });
+$$('[data-step]').forEach(b => b.addEventListener('click', () => { setStart(Math.round((startAt() + +b.dataset.step) * 100) / 100); preview(); }));
+$('#listen').addEventListener('click', preview);
+let drag = null;
+wave.addEventListener('pointerdown', e => { if (source) { wave.setPointerCapture(e.pointerId); stop('preview'); drag = { x: e.clientX, at: startAt() }; } });
+wave.addEventListener('pointermove', e => { if (drag) setStart(drag.at - (e.clientX - drag.x) / wave.clientWidth * VIEW); });
+wave.addEventListener('pointerup', () => { if (drag) { drag = null; preview(); } });
+wave.addEventListener('pointercancel', () => { drag = null; });
+addEventListener('resize', () => source && drawWave());
+$('#dlg-sound').addEventListener('close', () => { audioTurn++; stop('preview'); });
 
 async function upload(bucket, ext, blob) {
   const path = `${me.id}/${crypto.randomUUID()}.${ext}`;
   check(await db.storage.from(bucket).upload(path, blob, { contentType: blob.type, cacheControl: '31536000' }));
   return path;
 }
+const removeFiles = (bucket, paths) => paths.length ? db.storage.from(bucket).remove(paths) : null;
+async function copyFile(from, to, path, ext, type) {
+  const old = check(await db.storage.from(from).download(path));
+  return upload(to, ext, new Blob([old], { type }));
+}
 onSubmit(sf, async f => {
-  if (!source) throw oops('Attends que le fichier audio soit chargé.');
-  if (!f.title.value.trim()) throw oops('Écris un texte pour le bouton.');
+  const old = editing, title = f.title.value.trim();
+  if (!source && (!old || newAudio)) throw oops('Attends que le fichier audio soit chargé.');
+  if (!title) throw oops('Écris un texte pour le bouton.');
   const is_public = f.vis.value === 'public', kind = is_public ? 'public' : 'private';
-  const { blob, ms } = await cutWav(source, +f.start.value);
-  const audio_path = await upload('sounds-' + kind, 'wav', blob);
-  let image_path = null;
+  const oldKind = old && (old.is_public ? 'public' : 'private'), moved = old && old.is_public !== is_public;
+  const row = { title, color: f.color.value, is_public }, added = { sounds: [], images: [] };
   try {
-    if (soundEd.image()) image_path = await upload('images-' + kind, 'jpg', soundEd.image());
-    check(await db.from('sounds').insert({ title: f.title.value.trim(), color: f.color.value, audio_path, image_path, duration_ms: ms, is_public }));
+    if (!old || newAudio || (source && startAt() > 0)) {
+      const { blob, ms } = await cutWav(source, startAt());
+      added.sounds.push(row.audio_path = await upload('sounds-' + kind, 'wav', blob));
+      row.duration_ms = ms;
+    } else if (moved) added.sounds.push(row.audio_path = await copyFile('sounds-' + oldKind, 'sounds-' + kind, old.audio_path, 'wav', 'audio/wav'));
+    if (soundEd.image()) added.images.push(row.image_path = await upload('images-' + kind, 'jpg', soundEd.image()));
+    else if (soundEd.changed()) row.image_path = null;
+    else if (moved && old.image_path) added.images.push(row.image_path = await copyFile('images-' + oldKind, 'images-' + kind, old.image_path, 'jpg', 'image/jpeg'));
+    if (old) { if (!check(await db.from('sounds').update(row).eq('id', old.id).select('id')).length) throw oops("Ce son n'existe plus."); }
+    else check(await db.from('sounds').insert(row));
   } catch (e) {
-    await db.storage.from('sounds-' + kind).remove([audio_path]);
-    if (image_path) await db.storage.from('images-' + kind).remove([image_path]);
+    await removeFiles('sounds-' + kind, added.sounds);
+    await removeFiles('images-' + kind, added.images);
     throw e;
   }
+  if (old) {
+    if (row.audio_path) { stop(old.id); buffers.delete(old.id); await removeFiles('sounds-' + oldKind, [old.audio_path]); }
+    if ('image_path' in row && old.image_path) await removeFiles('images-' + oldKind, [old.image_path]);
+  }
   $('#dlg-sound').close();
+  if (old) { toast('Modifications enregistrées.'); render(); return; }
   toast(is_public ? 'Ton son est en ligne.' : 'Son ajouté à ta liste.');
   if (is_public) sort = 'new'; else tab = 'tout';
   const to = is_public ? '#/' : '#/liste';

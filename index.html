@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#d92316">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect y='4' width='32' height='28' rx='7' fill='%238f150d'/%3E%3Crect width='32' height='28' rx='7' fill='%23ff7a1a'/%3E%3C/svg%3E">
 <link rel="preload" href="fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <header>
@@ -59,16 +59,25 @@
     <div class="editor">
       <div class="preview"></div>
       <div class="fields">
-        <label>Fichier audio <input name="audio" type="file" accept="audio/*" required></label>
-        <div id="trim" hidden>
-          <label>Début de l'extrait : <output id="trim-out"></output>
-            <input name="start" type="range" min="0" step="0.05" value="0"></label>
-          <small>Ton fichier est trop long : choisis les 5 secondes à garder.</small>
-        </div>
-        <button type="button" class="btn ghost-dark" id="listen" hidden>Écouter l'extrait</button>
+        <label><span id="audio-label">Fichier audio</span> <input name="audio" type="file" accept="audio/*" required></label>
         <label>Texte du bouton <input name="title" maxlength="40" required></label>
         <label>Image (facultatif) <input name="image" type="file" accept="image/*"></label>
+        <button type="button" class="link drop-img" hidden>Retirer l'image</button>
       </div>
+    </div>
+    <div id="trim" hidden>
+      <p id="trim-out"></p>
+      <canvas id="wave" height="88" aria-hidden="true"></canvas>
+      <small>Fais glisser l'onde pour un réglage fin, ou la barre pour avancer vite.</small>
+      <input name="start" type="range" min="0" step="0.01" value="0" aria-label="Début de l'extrait">
+      <div class="fine">
+        <button type="button" data-step="-0.1" aria-label="Reculer de 0,1 seconde">−0,1</button>
+        <button type="button" data-step="-0.01" aria-label="Reculer de 0,01 seconde">−0,01</button>
+        <label>Début (s) <input name="exact" type="number" min="0" step="0.01" value="0" inputmode="decimal"></label>
+        <button type="button" data-step="0.01" aria-label="Avancer de 0,01 seconde">+0,01</button>
+        <button type="button" data-step="0.1" aria-label="Avancer de 0,1 seconde">+0,1</button>
+      </div>
+      <button type="button" class="btn ghost-dark wide-btn" id="listen">Écouter l'extrait</button>
     </div>
     <fieldset class="colors"><legend>Couleur</legend></fieldset>
     <fieldset class="choice"><legend>Qui peut l'entendre ?</legend>
@@ -76,7 +85,7 @@
       <label><input type="radio" name="vis" value="private"> Moi seulement</label>
     </fieldset>
     <p class="error" role="alert"></p>
-    <button class="btn red wide">Publier le son</button>
+    <button class="btn red wide" id="sound-submit">Publier le son</button>
   </form>
 </dialog>
 
@@ -89,6 +98,7 @@
       <div class="fields">
         <label>Nom du dossier <input name="title" maxlength="40" required></label>
         <label>Image (facultatif) <input name="image" type="file" accept="image/*"></label>
+        <button type="button" class="link drop-img" hidden>Retirer l'image</button>
       </div>
     </div>
     <fieldset class="colors"><legend>Couleur</legend></fieldset>
@@ -164,6 +174,6 @@
 </template>
 
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

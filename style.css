@@ -96,7 +96,7 @@ input[type=range]{display:block;width:100%;accent-color:var(--red);height:32px}
 input[type=radio]{accent-color:var(--red);width:18px;height:18px;vertical-align:-3px}
 .editor{display:grid;grid-template-columns:170px 1fr;gap:24px}
 .fields{min-width:0}
-#listen,#trim{margin-bottom:14px}
+#trim{margin:4px 0 18px}
 fieldset{border:0;padding:0;margin:6px 0 18px}
 legend{font-weight:700;padding:0;margin-bottom:8px}
 .colors div{display:flex;flex-wrap:wrap;gap:10px}
@@ -148,3 +148,17 @@ footer a,.text a,.note a{color:inherit;text-underline-offset:3px}
 .why{font-size:14px;margin:8px 2px}
 .mod{display:grid;gap:8px}
 .mod .btn{padding:8px 10px;width:100%}
+
+#trim-out{margin:0 0 8px;font-weight:700;font-variant-numeric:tabular-nums}
+#wave{display:block;width:100%;height:88px;border-radius:12px;background:#ffe3a3;cursor:grab;touch-action:pan-y}
+#wave:active{cursor:grabbing}
+.fine{display:flex;align-items:flex-end;gap:6px;margin:4px 0 12px}
+.fine label{flex:1;margin:0;min-width:84px;font-size:14px;text-align:center}
+.fine input{text-align:center}
+.fine button{border:0;border-radius:10px;background:var(--orange);font-weight:700;height:46px;padding:0 10px;font-variant-numeric:tabular-nums}
+.wide-btn{width:100%}
+.drop-img{margin:-10px 0 8px}
+@media(max-width:480px){.fine button{padding:0 7px;font-size:14px}.fine{gap:4px}}
+.edit{margin-bottom:16px}
+.ico path[d^="M5 12h"]{stroke-width:4.5}
+@media(max-width:480px){.fine button{padding:0 5px;font-size:13px}.fine label{min-width:0}.fine input{padding:10px 2px!important}}
