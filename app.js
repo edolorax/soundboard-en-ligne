@@ -168,7 +168,7 @@ async function micOn() {
     stream = await openMic('');
     await listAudio();
     const input = mic.mics.find(d => d.deviceId === out.micId) || mic.mics[0];
-    const cable = mic.cables.find(d => d.deviceId === out.cableId) || mic.cables.find(d => /cable input/i.test(d.label)) || mic.cables[0];
+    const cable = mic.cables.find(d => d.deviceId === out.cableId) || mic.cables.find(d => /cable input/i.test(d.label)) || mic.cables.find(d => !/16 ?ch/i.test(d.label)) || mic.cables[0];
     if (!cable) throw oops("Aucun câble audio virtuel trouvé. Installe-le (étape 1), redémarre l'ordinateur, puis réessaie.");
     if (!input) throw oops('Aucun micro trouvé. Branche ton micro, puis réessaie.');
     if (stream.getAudioTracks()[0].getSettings().deviceId !== input.deviceId) { stream.getTracks().forEach(t => t.stop()); stream = await openMic(input.deviceId); }
@@ -358,7 +358,7 @@ function micPanel() {
         cableStep(link),
         el('li', {}, 'Dans Windows, Paramètres, Système, Son : vérifie que ton casque et ton vrai micro sont toujours choisis par défaut.'),
         el('li', {}, "Clique sur « Activer l'envoi dans le micro » ici."),
-        el('li', {}, 'Dans Discord, Paramètres utilisateur, Voix et vidéo : choisis « CABLE Output » comme périphérique d\'entrée. Garde ton casque en sortie.'),
+        el('li', {}, 'Dans Discord, Paramètres utilisateur, Voix et vidéo : choisis « CABLE Output » comme périphérique d\'entrée (son nom contient « VB-Audio Virtual Cable »). Garde ton casque en sortie.'),
         el('li', {}, "Toujours dans Discord, désactive la suppression du bruit, l'annulation de l'écho et le contrôle automatique du gain : sinon, Discord coupe tes sons."))),
     el('small', {}, "Quand l'envoi est arrêté, remets ton micro habituel dans Discord, sinon on ne t'entend plus."));
   return box;
