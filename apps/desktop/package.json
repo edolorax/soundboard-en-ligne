@@ -1,7 +1,7 @@
 {
   "name": "soundboard-en-ligne",
   "productName": "Soundboard En Ligne",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Soundboard En Ligne pour ordinateur",
   "author": "edolorax",
   "private": true,
@@ -16,7 +16,8 @@
       "main.js",
       "preload.js",
       "offline.html",
-      "icon.png"
+      "icon.png",
+      "tray.png"
     ],
     "electronLanguages": [
       "fr",

@@ -4,7 +4,7 @@
 # KEYSTORE_PROPERTIES fichier avec storeFile, storePassword (jamais dans le dépôt)
 # Pour publier une mise à jour, augmenter VERSION_CODE et garder la même clé.
 set -euo pipefail
-VERSION_CODE=1 VERSION_NAME=1.0.0
+VERSION_CODE=2 VERSION_NAME=1.1.0
 cd "$(dirname "$0")"
 bt="$ANDROID_HOME/build-tools/35.0.0" jar="$ANDROID_HOME/platforms/android-35/android.jar"
 prop() { sed -n "s/^$1=//p" "$KEYSTORE_PROPERTIES"; }

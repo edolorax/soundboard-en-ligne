@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Soundboard En Ligne</string>
+    <string name="keeper_channel">Lecture en arrière-plan</string>
+    <string name="keeper_title">Prêt à jouer tes sons</string>
+    <string name="keeper_text">Lance-les depuis un autre appareil.</string>
+    <string name="keeper_stop">Arrêter</string>
     <color name="rouge">#D92316</color>
     <style name="App" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/rouge</item>

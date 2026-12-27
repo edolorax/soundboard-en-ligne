@@ -208,3 +208,13 @@ nav a.live::after{content:"";display:inline-block;width:10px;height:10px;border-
 .set.chk{padding:4px 0}
 .on-air{background:var(--ink);color:var(--yellow);border-radius:10px;padding:10px 14px;font-weight:700}
 @media(max-width:400px){nav a{font-size:15px;padding:9px 4px}}
+
+.pad{-webkit-touch-callout:none}
+.pad.looping i{animation:none;transform:none}
+.hint{margin:-8px 0 var(--gap)}
+.props{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:var(--gap)}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:12px}
+.duo>div{min-width:0}
+#suggest-old .link{padding:0}
+#version{margin-left:auto}
+.duo .who{margin:18px 2px 0;font-weight:700}

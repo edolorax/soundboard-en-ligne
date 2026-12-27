@@ -1,7 +1,8 @@
 'use strict';
 // Clé publique : elle est faite pour être visible. La sécurité est dans les règles de la base.
-const db = supabase.createClient('https://pxjilinacxctuqxprtzv.supabase.co', 'sb_publishable_GlyebdDIpL6--F4wZXYrAg_3_82eARV');
-const MAX = 5, RATE = 44100, PAGE = 48;
+const db = supabase.createClient('https://pxjilinacxctuqxprtzv.supabase.co', 'sb_publishable_GlyebdDIpL6--F4wZXYrAg_3_82eARV',
+  { realtime: { worker: true } }); // la connexion reste active quand la page est en arrière-plan
+const MAX = 5, RATE = 44100, PAGE = 48, LIMIT = 50;
 const COLORS = ['rouge', 'orange', 'jaune', 'brique', 'corail', 'creme'];
 const COLS = 'id,user_id,title,color,audio_path,image_path,duration_ms,is_public,score,layout,created_at,author:profiles!sounds_user_id_fkey(username)';
 
@@ -37,6 +38,7 @@ function toast(msg) {
 const check = r => { if (r.error) throw r.error; return r.data; };
 function explain(e) {
   const m = String(e?.message || e);
+  if (/limite_50/.test(m)) return FULL;
   if (/invalid login/i.test(m)) return 'E-mail ou mot de passe incorrect.';
   if (/not confirmed/i.test(m)) return "Confirme d'abord ton adresse avec le lien reçu par e-mail.";
   if (/already registered/i.test(m)) return 'Un compte existe déjà avec cet e-mail.';
@@ -46,6 +48,7 @@ function explain(e) {
   if (/fetch|network/i.test(m)) return 'Connexion impossible. Vérifie ton réseau et réessaie.';
   return e?.friendly ? m : "Ça n'a pas marché. Réessaie dans un instant.";
 }
+const FULL = `Tu as déjà ${LIMIT} sons publiés, c'est le maximum. Supprime-en un, ou choisis « Moi seulement ».`;
 const oops = msg => Object.assign(new Error(msg), { friendly: true });
 
 /* ---------- Son ---------- */
@@ -94,10 +97,10 @@ const padsOf = id => $$(`.pad[data-id="${id}"]`);
 function stop(id) {
   for (const src of playing.get(id) || []) { src.onended = null; src.stop(); }
   playing.delete(id);
-  padsOf(id).forEach(p => p.classList.remove('playing'));
+  padsOf(id).forEach(p => p.classList.remove('playing', 'looping'));
 }
 // Un clic = une lecture. Le même son se coupe et repart, les autres continuent.
-async function play(s) {
+async function play(s, loop = false) {
   audio();
   stop(s.id);
   const turn = (asked.get(s.id) || 0) + 1;
@@ -106,11 +109,26 @@ async function play(s) {
   try {
     const buf = await load(s);
     if (asked.get(s.id) !== turn) return;
-    startBuffer(s.id, buf, 0);
+    startBuffer(s.id, loop ? snip(buf) : buf, 0, loop);
   } catch { toast("Ce son n'a pas pu être chargé."); }
   finally { padsOf(s.id).forEach(p => p.classList.remove('loading')); }
 }
-function startBuffer(id, buf, from) {
+// Appui long : les 0,2 premières secondes, avec des bords adoucis pour éviter les « clacs ».
+const LOOP = .2, snips = new WeakMap();
+function snip(buf) {
+  if (snips.has(buf)) return snips.get(buf);
+  const n = Math.max(1, Math.min(buf.length, Math.round(LOOP * buf.sampleRate))), edge = Math.min(n >> 1, Math.round(.002 * buf.sampleRate));
+  const b = new AudioBuffer({ length: n, numberOfChannels: buf.numberOfChannels, sampleRate: buf.sampleRate });
+  for (let c = 0; c < b.numberOfChannels; c++) {
+    const d = buf.getChannelData(c).slice(0, n);
+    for (let i = 0; i < edge; i++) { d[i] *= i / edge; d[n - 1 - i] *= i / edge; }
+    b.copyToChannel(d, c);
+  }
+  snips.set(buf, b);
+  return b;
+}
+function unloop(id) { asked.set(id, (asked.get(id) || 0) + 1); stop(id); }
+function startBuffer(id, buf, from, loop = false) {
   stop(id);
   const outs = [], toMic = mic.on && id !== 'preview';
   if (!toMic || out.hear) outs.push([audio(), ctx.destination]);
@@ -119,17 +137,18 @@ function startBuffer(id, buf, from) {
     const src = c.createBufferSource();
     src.buffer = buf; src.connect(dest);
     if (!i) src.onended = () => stop(id);
-    src.start(0, from, MAX);
+    src.loop = loop;
+    loop ? src.start() : src.start(0, from, MAX);
     return src;
   }));
-  animate(id, Math.min(MAX, buf.duration - from));
+  animate(id, Math.min(MAX, buf.duration - from), loop);
 }
-function animate(id, seconds) {
+function animate(id, seconds, loop = false) {
   padsOf(id).forEach(p => {
-    p.classList.remove('playing');
+    p.classList.remove('playing', 'looping');
     void p.offsetWidth; // relance l'animation depuis le début
     p.style.setProperty('--dur', seconds + 's');
-    p.classList.add('playing');
+    p.classList.add('playing'); p.classList.toggle('looping', loop);
   });
 }
 
@@ -225,19 +244,28 @@ async function loadDevices() {
     tellDevices();
   }
   devices = list;
-  refreshOutput();
+  keepAwake(); refreshOutput();
 }
 const tellDevices = () => { if (lineUp) line.send({ type: 'broadcast', event: 'devices', payload: {} }); };
 async function connectLine() {
   if (line) { db.removeChannel(line); line = null; }
   lineUp = false; devices = []; online = new Set();
-  if (!me) return;
+  if (!me) { keepAwake(); return; }
   const l = line = db.channel('user:' + me.id, { config: { private: true, broadcast: { self: false }, presence: { key: DEVICE } } });
   l.on('broadcast', { event: 'devices' }, () => loadDevices().catch(console.error))
     .on('broadcast', { event: 'play' }, ({ payload }) => {
       if (payload.from === DEVICE || !player || !payload.to?.includes(DEVICE)) return;
       play(payload.sound);
       if (ctx.state !== 'running') toast('Clique une fois sur la page pour autoriser le son sur cet appareil.');
+    })
+    .on('broadcast', { event: 'hold' }, ({ payload }) => {
+      if (payload.from === DEVICE || !player || !payload.to?.includes(DEVICE)) return;
+      const id = payload.sound.id, old = remoteHolds.get(id);
+      const end = () => { clearTimeout(remoteHolds.get(id)); remoteHolds.delete(id); unloop(id); };
+      if (!payload.down) { if (old) end(); return; }
+      if (!old) play(payload.sound, true);
+      // Si l'autre appareil disparaît pendant l'appui, la boucle s'arrête seule.
+      clearTimeout(old); remoteHolds.set(id, setTimeout(end, 3000));
     })
     .on('presence', { event: 'sync' }, () => {
       if (l !== line) return;
@@ -253,25 +281,85 @@ async function connectLine() {
   await loadDevices();
 }
 // Sans appareil coché, le son joue ici. Sinon, il joue seulement sur les appareils cochés.
+const remoteHolds = new Map();
+function targets() {
+  const on = me ? devices.filter(d => d.plays) : [], others = on.filter(d => d.id !== DEVICE);
+  const here = !on.length || others.length < on.length, ready = lineUp && others.some(d => online.has(d.id));
+  if (!here && !ready) toast(others.map(d => d.name).join(', ') + ' : pas connecté. Ouvre le site ou l\'app dessus, ou change la sortie.');
+  const l = line, to = others.map(d => d.id);
+  return { here, ready, send: (event, s, more) => ready && l.send({ type: 'broadcast', event, payload: { from: DEVICE, to, ...more, sound: { id: s.id, is_public: s.is_public, audio_path: s.audio_path, title: s.title } } }) };
+}
 function launch(s) {
   audio();
-  const on = devices.filter(d => d.plays);
-  if (!me || !on.length) return play(s);
-  const here = on.some(d => d.id === DEVICE), others = on.filter(d => d.id !== DEVICE);
+  const { here, ready, send } = targets();
   if (here) play(s);
-  if (!others.length) return;
-  const ready = lineUp && others.some(d => online.has(d.id));
-  if (ready) {
-    line.send({ type: 'broadcast', event: 'play', payload: { from: DEVICE, to: others.map(d => d.id), sound: { id: s.id, is_public: s.is_public, audio_path: s.audio_path, title: s.title } } });
-    if (!here) { stop(s.id); animate(s.id, s.duration_ms / 1000); setTimeout(() => playing.has(s.id) || padsOf(s.id).forEach(p => p.classList.remove('playing')), s.duration_ms); }
-  } else if (!here) toast(others.map(d => d.name).join(', ') + ' : pas connecté. Ouvre le site ou l\'app dessus, ou change la sortie.');
+  send('play', s);
+  if (ready && !here) { stop(s.id); animate(s.id, s.duration_ms / 1000); setTimeout(() => playing.has(s.id) || padsOf(s.id).forEach(p => p.classList.remove('playing')), s.duration_ms); }
 }
+// Appui long : boucle jusqu'au relâchement. Renvoie de quoi l'arrêter.
+function hold(s) {
+  audio();
+  const { here, ready, send } = targets();
+  if (here) play(s, true);
+  else if (ready) { stop(s.id); animate(s.id, LOOP, true); }
+  send('hold', s, { down: true });
+  const beat = ready && setInterval(() => send('hold', s, { down: true }), 1000);
+  return () => { clearInterval(beat); send('hold', s, { down: false }); unloop(s.id); };
+}
+const HOLD = 250, presses = new Map();
+function endPress(id) { const p = presses.get(id); if (p) { presses.delete(id); p(); } }
+for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, e => endPress(e.pointerId), true);
+addEventListener('blur', () => [...presses.keys()].forEach(endPress));
+document.addEventListener('visibilitychange', () => { if (document.hidden) [...presses.keys()].forEach(endPress); });
+function pressable(pad, s) {
+  let held = false, release = null;
+  pad.addEventListener('pointerdown', e => {
+    if (e.button || release) return;
+    held = false; audio(); load(s).catch(() => {});
+    const timer = setTimeout(() => { held = true; release = hold(s); }, HOLD);
+    presses.set(e.pointerId, () => { clearTimeout(timer); release?.(); release = null; });
+  });
+  pad.addEventListener('click', () => { if (held) held = false; else launch(s); });
+  pad.addEventListener('keydown', () => { held = false; });
+  pad.addEventListener('touchmove', e => { if (release) e.preventDefault(); }, { passive: false });
+  pad.addEventListener('contextmenu', e => e.preventDefault());
+  return pad;
+}
+
+/* Téléphone coché comme sortie : il doit continuer à jouer écran éteint ou app en arrière-plan.
+   L'app Android garde un service actif ; dans un navigateur, un fond quasi muet garde la page éveillée. */
+let quiet = null, awake = false;
+function keepAwake() {
+  const on = onPhone && !!me && devices.some(d => d.id === DEVICE && d.plays), was = awake;
+  awake = on;
+  if (window.SoundboardAndroid) { if (on !== was) window.SoundboardAndroid.background?.(on); return; }
+  if (!on) { quiet?.pause(); return; }
+  if (!quiet) {
+    const rate = 8000, pcm = Int16Array.from({ length: rate * 10 }, () => Math.random() * 40 - 20);
+    quiet = new Audio(URL.createObjectURL(wavOf(pcm, rate)));
+    quiet.loop = true;
+    if (navigator.mediaSession && window.MediaMetadata) navigator.mediaSession.metadata = new MediaMetadata({ title: 'Prêt à jouer tes sons', artist: 'Soundboard En Ligne' });
+  }
+  if (quiet.paused) quiet.play().catch(() => {}); // refusé avant le premier appui sur la page
+}
+document.addEventListener('pointerup', keepAwake);
 
 const refreshOutput = () => { if (location.hash === '#/sortie' && $('#sortie')) outputPage(); };
 let micError = '', micBusy = false;
 function outputPage() {
   if (main.contains(document.activeElement) && document.activeElement.type === 'range') return;
-  main.replaceChildren(el('div', { class: 'bar' }, el('h1', {}, 'Où jouent tes sons')), el('div', { class: 'outs', id: 'sortie' }, devicesPanel(), micPanel()));
+  const desk = window.SoundboardDesktop?.setStartup ? startupPanel() : '';
+  main.replaceChildren(el('div', { class: 'bar' }, el('h1', {}, 'Où jouent tes sons')), el('div', { class: 'outs', id: 'sortie' }, devicesPanel(), micPanel(), desk));
+}
+function startupPanel() {
+  const box = el('input', { type: 'checkbox', disabled: '', onchange: async () => {
+    try { box.checked = await window.SoundboardDesktop.setStartup(box.checked); }
+    catch { box.checked = !box.checked; toast("Le réglage n'a pas pu être enregistré."); }
+  } });
+  window.SoundboardDesktop.getStartup().then(on => { box.checked = on; box.disabled = false; }).catch(() => {});
+  return el('section', { class: 'panel' }, el('h2', {}, "L'app en arrière-plan"),
+    el('p', {}, "Quand tu fermes la fenêtre, l'app reste ouverte près de l'horloge de Windows et joue toujours tes sons. Pour la quitter vraiment, fais un clic droit sur son icône, puis « Quitter »."),
+    el('label', { class: 'set chk' }, box, " Ouvrir l'app en arrière-plan au démarrage de Windows"));
 }
 function devicesPanel() {
   const box = el('section', { class: 'panel' }, el('h2', {}, 'Sur quels appareils ?'));
@@ -299,7 +387,7 @@ function devicesPanel() {
         refreshOutput();
       } }, 'Oublier')));
   }
-  box.append(el('small', {}, "Pour ajouter un appareil, ouvre le site ou l'app dessus avec le même compte. Il doit rester ouvert pour jouer les sons."));
+  box.append(el('small', {}, "Pour ajouter un appareil, ouvre le site ou l'app dessus avec le même compte. Il doit rester ouvert pour jouer les sons." + (onPhone ? " Si ce téléphone est coché, il joue aussi écran éteint ou quand tu utilises une autre app, tant que tu ne fermes pas la page." : '')));
   return box;
 }
 function renameDevice(d, done) {
@@ -365,30 +453,32 @@ function micPanel() {
 }
 
 /* ---------- Compte ---------- */
-let me = null, votes = new Map(), favs = new Set(), folders = [], inFolder = new Set(), admin = false;
+let me = null, votes = new Map(), favs = new Set(), folders = [], inFolder = new Set(), admin = false, pending = 0;
 const fkey = (f, s) => f + '/' + s;
 async function loadMe(user) {
-  me = null; votes = new Map(); favs = new Set(); folders = []; inFolder = new Set(); admin = false;
+  me = null; votes = new Map(); favs = new Set(); folders = []; inFolder = new Set(); admin = false; pending = 0;
   if (user) {
-    const [p, v, f, d, c, ad] = (await Promise.all([
+    const [p, v, f, d, c, ad, g] = (await Promise.all([
       db.from('profiles').select('username').eq('id', user.id).maybeSingle(),
       db.from('votes').select('sound_id,value'),
       db.from('favorites').select('sound_id'),
       db.from('folders').select('id,name,color,image_path,layout').order('created_at'),
       db.from('folder_sounds').select('folder_id,sound_id'),
       db.from('admins').select('user_id'),
+      db.from('suggestions').select('id,sounds!inner(user_id)').eq('sounds.user_id', user.id),
     ])).map(check);
     if (!p) { await db.auth.signOut(); return; }
     me = { id: user.id, username: p.username };
     votes = new Map(v.map(x => [x.sound_id, x.value]));
     favs = new Set(f.map(x => x.sound_id));
-    folders = d; admin = ad.length > 0;
+    folders = d; admin = ad.length > 0; pending = g.length;
     inFolder = new Set(c.map(x => fkey(x.folder_id, x.sound_id)));
   }
   $('#account').textContent = me ? me.username : 'Connexion';
-  $('[data-nav=signalements]').hidden = !admin;
+  $('[data-nav=signalements]').hidden = !admin; showPending();
   connectLine().catch(console.error);
 }
+const showPending = () => $('[data-nav=liste]').classList.toggle('live', pending > 0);
 function needAccount() {
   if (me) return false;
   openAuth('signup'); return true;
@@ -477,7 +567,7 @@ function fillPad(pad, { color, text, img, layout }) {
   return pad;
 }
 function soundCard(s) {
-  const pad = fillPad(el('button', { class: 'pad', type: 'button', 'data-id': s.id, onclick: () => launch(s), onpointerenter: () => ctx && load(s).catch(() => {}) }), { color: s.color, text: s.title, img: imageOf(s), layout: s.layout });
+  const pad = fillPad(pressable(el('button', { class: 'pad', type: 'button', 'data-id': s.id, onpointerenter: () => ctx && load(s).catch(() => {}) }), s), { color: s.color, text: s.title, img: imageOf(s), layout: s.layout });
   if (playing.has(s.id)) pad.classList.add('playing');
   const up = icon('up', 'Pour', () => vote(1), votes.get(s.id) === 1);
   const down = icon('down', 'Contre', () => vote(-1), votes.get(s.id) === -1);
@@ -548,7 +638,8 @@ async function home(stale) {
     grid = el('div', { class: 'grid', id: 'home-grid' });
     main.replaceChildren(el('div', { class: 'bar' }, el('h1', {}, 'Tous les sons'), el('span', { id: 'sort' }),
       el('input', { class: 'search', type: 'search', placeholder: 'Chercher un son', 'aria-label': 'Chercher un son', value: query,
-        oninput: e => { query = e.target.value.trim(); clearTimeout(searchTimer); searchTimer = setTimeout(render, 250); } })), grid);
+        oninput: e => { query = e.target.value.trim(); clearTimeout(searchTimer); searchTimer = setTimeout(render, 250); } })),
+      el('p', { class: 'hint' }, 'Un clic joue le son. Reste appuyé pour répéter son début en boucle.'), grid);
   }
   $('#sort').replaceChildren(tabs([['top', 'Les mieux votés'], ['new', 'Nouveaux']], sort, k => { sort = k; render(); }));
   const fetchPage = async from => {
@@ -579,7 +670,9 @@ async function home(stale) {
     main.append(b);
   }
 }
+const listTabs = () => tabs([['tout', 'Tout'], ['favoris', 'Favoris'], ['miens', 'Mes sons'], ['propositions', pending ? `Propositions (${pending})` : 'Propositions']], tab, k => { tab = k; render(); });
 async function listPage(stale) {
+  if (tab === 'propositions') return suggestionsPage(stale);
   const [own, fav] = (await Promise.all([
     db.from('sounds').select(COLS).eq('user_id', me.id).order('created_at', { ascending: false }),
     db.from('favorites').select(`created_at,sounds(${COLS})`).order('created_at', { ascending: false }),
@@ -591,7 +684,7 @@ async function listPage(stale) {
   const shown = { tout: all, favoris: favSounds, miens: own }[tab];
   main.replaceChildren(
     el('div', { class: 'bar' }, el('h1', {}, 'Ma liste'),
-      tabs([['tout', 'Tout'], ['favoris', 'Favoris'], ['miens', 'Mes sons']], tab, k => { tab = k; render(); }),
+      listTabs(),
       el('button', { class: 'btn red', type: 'button', onclick: () => openFolder() }, 'Nouveau dossier')),
     tab === 'tout' && folders.length ? el('div', { class: 'grid' }, ...folders.map(f =>
       fillPad(el('button', { class: 'pad folder', type: 'button', onclick: () => { location.hash = '#/dossier/' + f.id; } }), { color: f.color, text: f.name, img: imageOf(f), layout: f.layout }))) : '',
@@ -645,6 +738,7 @@ function openMore(s) {
     }),
     folders.length || !me ? '' : el('p', {}, "Tu n'as pas encore de dossier."),
     el('button', { class: 'btn red wide', type: 'button', onclick: () => { $('#dlg-more').close(); openFolder(null, s); } }, 'Nouveau dossier'),
+    me?.id !== s.user_id && s.is_public ? el('button', { class: 'btn ghost-dark wide', style: 'margin-top:8px', type: 'button', onclick: () => { $('#dlg-more').close(); openSuggest(s).catch(e => toast(explain(e))); } }, 'Proposer un titre ou une image') : '',
     me?.id !== s.user_id && s.is_public ? el('button', { class: 'link', type: 'button', onclick: () => { $('#dlg-more').close(); if (!needAccount()) openReport(s); } }, 'Signaler ce son') : '',
     me?.id === s.user_id || (admin && s.is_public) ? el('button', { class: 'link danger', type: 'button', onclick: async () => {
       if (await removeSound(s)) { $('#dlg-more').close(); render(); }
@@ -658,9 +752,77 @@ async function removeSound(s) {
     const kind = s.is_public ? 'public' : 'private';
     check(await db.storage.from('sounds-' + kind).remove([s.audio_path]));
     if (s.image_path) check(await db.storage.from('images-' + kind).remove([s.image_path]));
+    if (me.id === s.user_id) {
+      const files = check(await db.from('suggestions').select('image_path').eq('sound_id', s.id).not('image_path', 'is', null)).map(x => x.image_path);
+      if (files.length) await db.storage.from('images-private').remove(files);
+    }
     check(await db.from('sounds').delete().eq('id', s.id));
     stop(s.id); toast('Son supprimé.'); return true;
   } catch (e) { toast(explain(e)); return false; }
+}
+
+/* ---------- Propositions ----------
+   N'importe qui peut proposer un titre, une image ou une couleur ; l'auteur du son décide. */
+let suggestFor = null, suggestOld = null;
+const dropSuggestion = async g => {
+  if (g.image_path) await db.storage.from('images-private').remove([g.image_path]);
+  check(await db.from('suggestions').delete().eq('id', g.id));
+};
+async function openSuggest(s) {
+  if (needAccount()) return;
+  suggestFor = s; suggestOld = check(await db.from('suggestions').select('id,image_path').eq('sound_id', s.id).eq('user_id', me.id).maybeSingle());
+  suggestEd.reset(s);
+  $('#suggest-old').hidden = !suggestOld;
+  $('#dlg-suggest').showModal(); suggestEd.frame();
+}
+$('#suggest-drop').addEventListener('click', async () => {
+  try { await dropSuggestion(suggestOld); $('#dlg-suggest').close(); toast('Proposition retirée.'); } catch (e) { toast(explain(e)); }
+});
+onSubmit($('#suggest-form'), async f => {
+  const s = suggestFor, title = f.title.value.trim(), file = suggestEd.image();
+  if (!title) throw oops('Écris un texte pour le bouton.');
+  const image_mode = file ? 'nouvelle' : suggestEd.changed() && s.image_path ? 'aucune' : 'garder';
+  const row = { sound_id: s.id, title, color: f.color.value, layout: suggestEd.layout(), image_mode };
+  if (image_mode === 'garder' && title === s.title && row.color === s.color && !suggestEd.touched()) throw oops("Change le texte, l'image ou la couleur avant d'envoyer.");
+  if (file) row.image_path = await upload('images-private', extOf(file), file);
+  try {
+    if (suggestOld) { await dropSuggestion(suggestOld); suggestOld = null; $('#suggest-old').hidden = true; }
+    const { error } = await db.from('suggestions').insert(row);
+    if (error?.code === '42501') throw oops("Ce son n'est plus disponible.");
+    if (error) throw error;
+  } catch (e) { if (row.image_path) await removeFiles('images-private', [row.image_path]); throw e; }
+  $('#dlg-suggest').close(); toast('Proposition envoyée. ' + (s.author?.username || "L'auteur") + ' choisira de la garder ou non.');
+});
+async function acceptSuggestion(g) {
+  const s = g.sounds, kind = s.is_public ? 'public' : 'private', row = { title: g.title, color: g.color, layout: g.layout };
+  if (g.image_mode === 'nouvelle') row.image_path = await copyFile('images-private', 'images-' + kind, g.image_path);
+  if (g.image_mode === 'aucune') row.image_path = null;
+  try { check(await db.from('sounds').update(row).eq('id', s.id).select('id').single()); }
+  catch (e) { if (row.image_path) await removeFiles('images-' + kind, [row.image_path]); throw e; }
+  if ('image_path' in row && s.image_path) await removeFiles('images-' + kind, [s.image_path]);
+  await dropSuggestion(g);
+}
+async function suggestionsPage(stale) {
+  const list = check(await db.from('suggestions').select(`id,title,color,layout,image_mode,image_path,author:profiles!suggestions_user_id_fkey(username),sounds!inner(${COLS})`).eq('sounds.user_id', me.id).order('created_at', { ascending: false }));
+  await signImages([...list.map(g => g.sounds), ...list.filter(g => g.image_path).map(g => ({ image_path: g.image_path, is_public: false }))]);
+  if (stale()) return;
+  pending = list.length; showPending();
+  const face = (label, o) => el('div', {}, fillPad(el('div', { class: 'pad' }), o), el('p', { class: 'who' }, label));
+  main.replaceChildren(el('div', { class: 'bar' }, el('h1', {}, 'Ma liste'), listTabs()),
+    list.length ? el('div', { class: 'props' }, ...list.map(g => {
+      const s = g.sounds, now = imageOf(s), img = g.image_mode === 'nouvelle' ? signed.get(g.image_path) : g.image_mode === 'garder' ? now : null;
+      let busy = false;
+      const act = (run, msg) => async () => {
+        if (busy) return;
+        busy = true;
+        try { await run(g); toast(msg); render(); } catch (e) { toast(explain(e)); }
+        busy = false;
+      };
+      return el('article', { class: 'panel' }, el('p', {}, el('b', {}, g.author?.username || '?'), ' propose :'),
+        el('div', { class: 'duo' }, face('Maintenant', { color: s.color, text: s.title, img: now, layout: s.layout }), face('Proposition', { color: g.color, text: g.title, img, layout: g.layout })),
+        el('div', { class: 'mod' }, el('button', { class: 'btn red', type: 'button', onclick: act(acceptSuggestion, 'Ton son est mis à jour.') }, 'Accepter'),
+          el('button', { class: 'btn ghost-dark', type: 'button', onclick: act(dropSuggestion, 'Proposition refusée.') }, 'Refuser')));
+    })) : empty('Aucune proposition', "Quand quelqu'un propose un titre ou une image pour un de tes sons, tu le vois ici et tu décides."));
 }
 
 /* ---------- Signalements ---------- */
@@ -737,13 +899,17 @@ async function cutWav(buf, start) {
   const frames = Math.max(1, Math.floor(Math.min(MAX, buf.duration - start) * RATE));
   const off = new OfflineAudioContext(1, frames, RATE), src = off.createBufferSource();
   src.buffer = buf; src.connect(off.destination); src.start(0, start);
-  const pcm = (await off.startRendering()).getChannelData(0), v = new DataView(new ArrayBuffer(44 + frames * 2));
-  const str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
-  str(0, 'RIFF'); v.setUint32(4, 36 + frames * 2, true); str(8, 'WAVEfmt '); v.setUint32(16, 16, true);
-  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, RATE, true); v.setUint32(28, RATE * 2, true);
-  v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, frames * 2, true);
-  for (let i = 0; i < frames; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 32767, true);
-  return { blob: new Blob([v.buffer], { type: 'audio/wav' }), ms: Math.max(1, Math.round(frames / RATE * 1000)) };
+  const pcm = Int16Array.from((await off.startRendering()).getChannelData(0), x => Math.max(-1, Math.min(1, x)) * 32767);
+  return { blob: wavOf(pcm, RATE), ms: Math.max(1, Math.round(frames / RATE * 1000)) };
+}
+function wavOf(pcm, rate) {
+  const size = pcm.length * 2, v = new DataView(new ArrayBuffer(44 + size));
+  const str = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF'); v.setUint32(4, 36 + size, true); str(8, 'WAVEfmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, size, true);
+  pcm.forEach((x, i) => v.setInt16(44 + i * 2, x, true));
+  return new Blob([v.buffer], { type: 'audio/wav' });
 }
 function setupEditor(form, cls, fallback) {
   $('.colors', form).append(el('div', {}, ...COLORS.map((c, i) => el('label', {},
@@ -762,9 +928,9 @@ function setupEditor(form, cls, fallback) {
     el('button', { type: 'button', 'data-ink': k, 'aria-label': 'Texte ' + k, title: k, style: INKS[k] ? `background:${INKS[k]}` : '', onclick: () => touch({ c: k }) }, k === 'auto' ? 'A' : '')));
   const onlyText = el('div', {}, inks, el('label', { class: 'chk' }, band, ' Fond derrière le texte'));
   $('.preview', form).append(stage, el('div', { class: 'tools' }, seg, size.row, width.row, height.row, turnR.row, onlyText,
-    el('button', { type: 'button', class: 'link', onclick: () => { layout[cur] = cur === 'i' && img ? cover() : null; paint(); } }, 'Remettre par défaut')));
+    el('button', { type: 'button', class: 'link', onclick: () => { layout[cur] = cur === 'i' && img ? cover() : null; moved = true; paint(); } }, 'Remettre par défaut')));
   const drop = $('.drop-img', form);
-  let img = null, blob = null, turn = 0, changed = false, layout = { t: null, i: null }, cur = 't', ratio = 1;
+  let img = null, blob = null, turn = 0, changed = false, moved = false, layout = { t: null, i: null }, cur = 't', ratio = 1;
   const text = () => form.title.value.trim() || fallback;
   const box = () => layoutOf(layout, text(), !!img)[cur];
   const cover = () => ({ x: 50, y: 50, w: 100 * Math.max(ratio, 1), h: 100 * Math.max(1 / ratio, 1), r: 0 });
@@ -772,7 +938,7 @@ function setupEditor(form, cls, fallback) {
     const n = { ...box(), ...part };
     for (const k of ['x', 'y', 'w', 'h', 'r']) n[k] = Math.round(n[k] * 10) / 10;
     Object.assign(n, cleanBox(n, n));
-    layout = { ...layout, [cur]: n }; paint();
+    layout = { ...layout, [cur]: n }; moved = true; paint();
   }
   function paint() {
     if (!img) cur = 't';
@@ -840,7 +1006,7 @@ function setupEditor(form, cls, fallback) {
   });
   return {
     reset(item) {
-      form.reset(); turn++; blob = null; changed = false; cur = 't'; ratio = 1; img = item ? imageOf(item) : null;
+      form.reset(); turn++; blob = null; changed = moved = false; cur = 't'; ratio = 1; img = item ? imageOf(item) : null;
       layout = { t: item?.layout?.t || null, i: item?.layout?.i || null };
       if (item) {
         form.title.value = item.title ?? item.name; form.color.value = item.color;
@@ -848,11 +1014,12 @@ function setupEditor(form, cls, fallback) {
       }
       $('.error', form).textContent = ''; paint();
     },
-    frame: frameSel, image: () => blob, changed: () => changed,
+    frame: frameSel, image: () => blob, changed: () => changed, touched: () => moved,
     layout: () => layout.t || layout.i ? layout : null,
   };
 }
 const soundEd = setupEditor($('#sound-form'), '', 'Ton texte');
+const suggestEd = setupEditor($('#suggest-form'), '', 'Ton texte');
 const folderEd = setupEditor($('#folder-form'), 'folder', 'Mon dossier');
 
 /* Extrait : la barre avance vite, l'onde et les boutons règlent au centième. */
@@ -972,6 +1139,12 @@ onSubmit(sf, async f => {
   if (!source && (!old || newAudio)) throw oops('Attends que le fichier audio soit chargé.');
   if (!title) throw oops('Écris un texte pour le bouton.');
   const is_public = f.vis.value === 'public', kind = is_public ? 'public' : 'private';
+  // Vérifié ici pour répondre avant l'envoi des fichiers ; la base l'impose de toute façon.
+  if (is_public && !old?.is_public) {
+    const { count, error } = await db.from('sounds').select('id', { count: 'exact', head: true }).eq('user_id', me.id).eq('is_public', true);
+    if (error) throw error;
+    if (count >= LIMIT) throw oops(FULL);
+  }
   const oldKind = old && (old.is_public ? 'public' : 'private'), moved = old && old.is_public !== is_public;
   const row = { title, color: f.color.value, is_public, layout: soundEd.layout() }, added = { sounds: [], images: [] };
   try {
@@ -1034,7 +1207,8 @@ onSubmit($('#folder-form'), async f => {
 
 /* ---------- Démarrage ---------- */
 // Dans les apps, l'onglet de téléchargement ne sert à rien.
-if (/SoundboardApp/.test(navigator.userAgent)) $('[data-nav=app]').hidden = true;
+const appVersion = /SoundboardApp\/([\d.]+)/.exec(navigator.userAgent)?.[1];
+if (appVersion) { $('[data-nav=app]').hidden = true; $('footer').append(el('span', { id: 'version' }, (window.SoundboardAndroid ? 'App Android' : 'App Windows') + ', version ' + appVersion)); }
 $$('dialog').forEach(d => {
   $('.close', d).addEventListener('click', () => d.close());
   let down; d.addEventListener('pointerdown', e => { down = e.target === d; });
