@@ -3,7 +3,7 @@
 const db = supabase.createClient('https://pxjilinacxctuqxprtzv.supabase.co', 'sb_publishable_GlyebdDIpL6--F4wZXYrAg_3_82eARV');
 const MAX = 5, RATE = 44100, PAGE = 48;
 const COLORS = ['rouge', 'orange', 'jaune', 'brique', 'corail', 'creme'];
-const COLS = 'id,user_id,title,color,audio_path,image_path,duration_ms,is_public,score,created_at,author:profiles!sounds_user_id_fkey(username)';
+const COLS = 'id,user_id,title,color,audio_path,image_path,duration_ms,is_public,score,layout,created_at,author:profiles!sounds_user_id_fkey(username)';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -59,15 +59,30 @@ function audio() {
   if (ctx.state !== 'running') ctx.resume();
   return ctx;
 }
+async function audioFile(s) {
+  if (!s.is_public) return check(await db.storage.from('sounds-private').download(s.audio_path));
+  const r = await fetch(db.storage.from('sounds-public').getPublicUrl(s.audio_path).data.publicUrl);
+  if (!r.ok) throw new Error('fetch');
+  return r.blob();
+}
+async function downloadSound(s) {
+  try {
+    const blob = await audioFile(s), name = (s.title.replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').replace(/^[. ]+|[. ]+$/g, '') || 'son') + '.wav';
+    if (window.SoundboardAndroid) {
+      const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(blob); });
+      if (!window.SoundboardAndroid.save(name, data)) throw new Error('save');
+      toast('Son enregistré dans Téléchargements.');
+      return;
+    }
+    const a = el('a', { href: URL.createObjectURL(blob), download: name });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  } catch (e) { console.error(e); toast("Ce son n'a pas pu être téléchargé."); }
+}
 function load(s) {
   if (!buffers.has(s.id)) {
     const p = (async () => {
-      let data;
-      if (s.is_public) {
-        const r = await fetch(db.storage.from('sounds-public').getPublicUrl(s.audio_path).data.publicUrl);
-        if (!r.ok) throw new Error('fetch');
-        data = await r.arrayBuffer();
-      } else data = await check(await db.storage.from('sounds-private').download(s.audio_path)).arrayBuffer();
+      const data = await (await audioFile(s)).arrayBuffer();
       return audio().decodeAudioData(data);
     })();
     p.catch(() => buffers.delete(s.id));
@@ -119,7 +134,7 @@ async function loadMe(user) {
       db.from('profiles').select('username').eq('id', user.id).maybeSingle(),
       db.from('votes').select('sound_id,value'),
       db.from('favorites').select('sound_id'),
-      db.from('folders').select('id,name,color,image_path').order('created_at'),
+      db.from('folders').select('id,name,color,image_path,layout').order('created_at'),
       db.from('folder_sounds').select('folder_id,sound_id'),
       db.from('admins').select('user_id'),
     ])).map(check);
@@ -188,17 +203,40 @@ async function signImages(items) {
 }
 const imageOf = x => !x.image_path ? null : x.is_public ? db.storage.from('images-public').getPublicUrl(x.image_path).data.publicUrl : signed.get(x.image_path);
 
-function fillPad(pad, { color, text, img }) {
+/* Disposition : centre x,y et taille w,h en % du carré, rotation r en degrés.
+   Pour le texte, w et h étirent la taille de base. null = disposition par défaut. */
+const INKS = { auto: '', blanc: '#fff', noir: '#3a0b06', jaune: '#ffcb2e', rouge: '#d92316' };
+const clamp = (v, min, max, def) => Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : def;
+const cleanBox = (o, d) => ({ x: clamp(o.x, -50, 150, d.x), y: clamp(o.y, -50, 150, d.y), w: clamp(o.w, 5, 500, d.w), h: clamp(o.h, 5, 500, d.h), r: clamp(o.r, -180, 180, 0) });
+function layoutOf(layout, text, hasImg) {
+  const size = text.length > 14 || text.split(/\s/).some(w => w.length > 9) ? 100 : 130;
+  const dt = hasImg ? { x: 50, y: 87, w: 82, h: 82, r: 0 } : { x: 50, y: 50, w: size, h: size, r: 0 };
+  const t = layout?.t, i = layout?.i;
+  return {
+    t: { ...(t ? cleanBox(t, dt) : dt), c: t && INKS[t.c] ? t.c : 'auto', b: t ? !!t.b : hasImg },
+    i: i ? cleanBox(i, { x: 50, y: 50, w: 100, h: 100 }) : { x: 50, y: 50, w: 100, h: 100, r: 0 },
+  };
+}
+function fillPad(pad, { color, text, img, layout }) {
+  const L = layoutOf(layout, text, !!img);
   COLORS.forEach(c => pad.classList.toggle('c-' + c, c === color));
-  pad.classList.toggle('has-img', !!img);
-  pad.replaceChildren(...[
-    img && el('img', { src: img, alt: '', loading: 'lazy', draggable: 'false' }),
-    el('b', { class: text.length > 14 || text.split(/\s/).some(w => w.length > 9) ? 'long' : '' }, text), el('i'),
-  ].filter(Boolean));
+  let face = $('.face', pad);
+  if (!face) { face = el('span', { class: 'face' }); pad.replaceChildren(face); }
+  let pic = $('img', face), b = $('b', face);
+  if (!b) face.append(b = el('b'), el('i'));
+  if (!img) pic?.remove();
+  else {
+    if (!pic) face.prepend(pic = el('img', { alt: '', loading: 'lazy', draggable: 'false' }));
+    if (pic.getAttribute('src') !== img) pic.setAttribute('src', img);
+    Object.assign(pic.style, { left: L.i.x + '%', top: L.i.y + '%', width: L.i.w + '%', height: L.i.h + '%', transform: `translate(-50%,-50%) rotate(${L.i.r}deg)` });
+  }
+  b.textContent = text;
+  b.classList.toggle('band', L.t.b);
+  Object.assign(b.style, { left: L.t.x + '%', top: L.t.y + '%', color: INKS[L.t.c], transform: `translate(-50%,-50%) rotate(${L.t.r}deg) scale(${L.t.w / 100},${L.t.h / 100})` });
   return pad;
 }
 function soundCard(s) {
-  const pad = fillPad(el('button', { class: 'pad', type: 'button', 'data-id': s.id, onclick: () => play(s), onpointerenter: () => ctx && load(s).catch(() => {}) }), { color: s.color, text: s.title, img: imageOf(s) });
+  const pad = fillPad(el('button', { class: 'pad', type: 'button', 'data-id': s.id, onclick: () => play(s), onpointerenter: () => ctx && load(s).catch(() => {}) }), { color: s.color, text: s.title, img: imageOf(s), layout: s.layout });
   if (playing.has(s.id)) pad.classList.add('playing');
   const up = icon('up', 'Pour', () => vote(1), votes.get(s.id) === 1);
   const down = icon('down', 'Contre', () => vote(-1), votes.get(s.id) === -1);
@@ -246,7 +284,7 @@ let sort = 'top', query = '', tab = 'tout', run = 0;
 async function render() {
   const mine = ++run, [, page, id] = location.hash.split('/');
   const text = page && $('#page-' + CSS.escape(page));
-  const cur = page === 'liste' || page === 'dossier' ? 'liste' : page === 'signalements' && admin ? page : text ? 'texte' : 'accueil';
+  const cur = page === 'liste' || page === 'dossier' ? 'liste' : page === 'signalements' && admin ? page : page === 'app' ? 'app' : text ? 'texte' : 'accueil';
   $$('[data-nav]').forEach(a => a.dataset.nav === cur ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const stale = () => mine !== run;
   try {
@@ -314,13 +352,14 @@ async function listPage(stale) {
       tabs([['tout', 'Tout'], ['favoris', 'Favoris'], ['miens', 'Mes sons']], tab, k => { tab = k; render(); }),
       el('button', { class: 'btn red', type: 'button', onclick: () => openFolder() }, 'Nouveau dossier')),
     tab === 'tout' && folders.length ? el('div', { class: 'grid' }, ...folders.map(f =>
-      fillPad(el('button', { class: 'pad folder', type: 'button', onclick: () => { location.hash = '#/dossier/' + f.id; } }), { color: f.color, text: f.name, img: imageOf(f) }))) : '',
+      fillPad(el('button', { class: 'pad folder', type: 'button', onclick: () => { location.hash = '#/dossier/' + f.id; } }), { color: f.color, text: f.name, img: imageOf(f), layout: f.layout }))) : '',
     shown.length ? el('div', { class: 'grid' }, ...shown.map(soundCard))
       : tab === 'favoris' ? empty('Pas encore de favori', "Clique sur l'étoile d'un son pour le retrouver ici.", 'Voir les sons', () => { location.hash = '#/'; })
       : empty('Rien ici pour le moment', "Ajoute un son à toi, ou mets en favori ceux de l'accueil.", 'Ajouter un son', openSound));
 }
 async function folderPage(id, stale) {
   const f = folders.find(x => x.id === id);
+  await signImages(folders);
   if (!f) { location.hash = '#/liste'; return; }
   const list = check(await db.from('folder_sounds').select(`created_at,sounds(${COLS})`).eq('folder_id', id).order('created_at')).map(x => x.sounds).filter(Boolean);
   await signImages(list);
@@ -328,6 +367,7 @@ async function folderPage(id, stale) {
   main.replaceChildren(
     el('div', { class: 'bar' }, el('h1', {}, f.name),
       el('button', { class: 'btn ghost-dark', type: 'button', onclick: () => { location.hash = '#/liste'; } }, 'Retour à ma liste'),
+      el('button', { class: 'btn red', type: 'button', onclick: () => openFolder(f) }, 'Modifier le dossier'),
       el('button', { class: 'btn ghost-dark', type: 'button', onclick: async () => {
         if (!confirm(`Supprimer le dossier « ${f.name} » ? Les sons qu'il contient ne seront pas supprimés.`)) return;
         try {
@@ -342,11 +382,11 @@ async function folderPage(id, stale) {
 
 /* ---------- Ranger / supprimer ---------- */
 function openMore(s) {
-  if (needAccount()) return;
   $('#more-title').textContent = s.title;
   const body = $('#more-body');
   body.replaceChildren(
-    me.id === s.user_id ? el('button', { class: 'btn yellow wide edit', type: 'button', onclick: () => { $('#dlg-more').close(); editSound(s); } }, 'Modifier ce son') : '',
+    el('button', { class: 'btn yellow wide edit', type: 'button', onclick: () => downloadSound(s) }, 'Télécharger le son'),
+    me?.id === s.user_id ? el('button', { class: 'btn yellow wide edit', type: 'button', onclick: () => { $('#dlg-more').close(); editSound(s); } }, 'Modifier ce son') : '',
     ...folders.map(f => {
       const state = el('span'), row = el('button', { class: 'row', type: 'button', onclick: async () => {
         const k = fkey(f.id, s.id), on = !inFolder.has(k);
@@ -361,10 +401,10 @@ function openMore(s) {
       const paint = () => { const on = inFolder.has(fkey(f.id, s.id)); row.setAttribute('aria-pressed', on); state.textContent = on ? 'Rangé' : 'Ranger'; };
       paint(); return row;
     }),
-    folders.length ? '' : el('p', {}, "Tu n'as pas encore de dossier."),
-    el('button', { class: 'btn red wide', type: 'button', onclick: () => { $('#dlg-more').close(); openFolder(s); } }, 'Nouveau dossier'),
-    me.id !== s.user_id && s.is_public ? el('button', { class: 'link', type: 'button', onclick: () => { $('#dlg-more').close(); openReport(s); } }, 'Signaler ce son') : '',
-    me.id === s.user_id || (admin && s.is_public) ? el('button', { class: 'link danger', type: 'button', onclick: async () => {
+    folders.length || !me ? '' : el('p', {}, "Tu n'as pas encore de dossier."),
+    el('button', { class: 'btn red wide', type: 'button', onclick: () => { $('#dlg-more').close(); openFolder(null, s); } }, 'Nouveau dossier'),
+    me?.id !== s.user_id && s.is_public ? el('button', { class: 'link', type: 'button', onclick: () => { $('#dlg-more').close(); if (!needAccount()) openReport(s); } }, 'Signaler ce son') : '',
+    me?.id === s.user_id || (admin && s.is_public) ? el('button', { class: 'link danger', type: 'button', onclick: async () => {
       if (await removeSound(s)) { $('#dlg-more').close(); render(); }
     } }, 'Supprimer ce son') : '');
   $('#dlg-more').showModal();
@@ -431,14 +471,26 @@ onSubmit($('#delete-form'), async f => {
 });
 
 /* ---------- Création ---------- */
-async function squareImage(file) {
+// Garde les proportions et la transparence ; l'image pèse 300 Ko au plus.
+async function prepareImage(file) {
   let bmp;
   try { bmp = await createImageBitmap(file); } catch { throw oops("Cette image n'est pas lisible. Essaie en JPG ou PNG."); }
-  const n = Math.min(bmp.width, bmp.height), c = el('canvas', { width: 480, height: 480 }), g = c.getContext('2d');
-  g.fillStyle = '#fff4d9'; g.fillRect(0, 0, 480, 480);
-  g.drawImage(bmp, (bmp.width - n) / 2, (bmp.height - n) / 2, n, n, 0, 0, 480, 480);
-  return new Promise(ok => c.toBlob(ok, 'image/jpeg', .82));
+  const draw = (max, bg) => {
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    const c = el('canvas', { width: Math.max(1, Math.round(bmp.width * k)), height: Math.max(1, Math.round(bmp.height * k)) }), g = c.getContext('2d');
+    if (bg) { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); }
+    g.drawImage(bmp, 0, 0, c.width, c.height); return c;
+  };
+  const blobOf = (c, type, q) => new Promise(ok => c.toBlob(ok, type, q));
+  const tries = file.type === 'image/jpeg' ? [] : [[640, 'image/webp', .85], [400, 'image/webp', .8]];
+  let blob;
+  for (const [max, type, q] of [...tries, [640, 'image/jpeg', .82], [480, 'image/jpeg', .7]]) {
+    blob = await blobOf(draw(max, type === 'image/jpeg'), type, q);
+    if (blob && blob.size <= 290000) return { blob, ratio: bmp.width / bmp.height };
+  }
+  throw oops("Cette image est trop lourde. Essaie avec une autre.");
 }
+const extOf = blob => ({ 'image/webp': 'webp', 'image/png': 'png' }[blob.type] || 'jpg');
 async function cutWav(buf, start) {
   const frames = Math.max(1, Math.floor(Math.min(MAX, buf.duration - start) * RATE));
   const off = new OfflineAudioContext(1, frames, RATE), src = off.createBufferSource();
@@ -454,30 +506,108 @@ async function cutWav(buf, start) {
 function setupEditor(form, cls, fallback) {
   $('.colors', form).append(el('div', {}, ...COLORS.map((c, i) => el('label', {},
     el('input', { type: 'radio', name: 'color', value: c, checked: i ? null : '', 'aria-label': c }), el('span', { class: 'c-' + c })))));
-  const pad = $('.preview', form).appendChild(el('div', { class: 'pad ' + cls }));
+  const pad = el('div', { class: 'pad ' + cls }), sel = el('div', { class: 'sel' });
+  const hd = Object.fromEntries(['se', 'e', 's', 'r'].map(k => [k, el('div', { class: 'hd ' + k, 'data-h': k })]));
+  const stage = el('div', { class: 'stage' }, pad, el('div', { class: 'clip' }, sel), ...Object.values(hd));
+  const range = (label, min, max, set) => {
+    const input = el('input', { type: 'range', min, max, step: 1, oninput: () => set(+input.value) });
+    return { input, row: el('label', {}, label, input) };
+  };
+  const size = range('Taille', 10, 300, v => { const b = box(), f = v / Math.max(b.w, b.h); touch({ w: b.w * f, h: b.h * f }); });
+  const width = range('Largeur', 10, 300, w => touch({ w })), height = range('Hauteur', 10, 300, h => touch({ h })), turnR = range('Rotation', -180, 180, r => touch({ r }));
+  const seg = el('div'), band = el('input', { type: 'checkbox', onchange: () => touch({ b: band.checked }) });
+  const inks = el('div', { class: 'inks', role: 'group', 'aria-label': 'Couleur du texte' }, ...Object.keys(INKS).map(k =>
+    el('button', { type: 'button', 'data-ink': k, 'aria-label': 'Texte ' + k, title: k, style: INKS[k] ? `background:${INKS[k]}` : '', onclick: () => touch({ c: k }) }, k === 'auto' ? 'A' : '')));
+  const onlyText = el('div', {}, inks, el('label', { class: 'chk' }, band, ' Fond derrière le texte'));
+  $('.preview', form).append(stage, el('div', { class: 'tools' }, seg, size.row, width.row, height.row, turnR.row, onlyText,
+    el('button', { type: 'button', class: 'link', onclick: () => { layout[cur] = cur === 'i' && img ? cover() : null; paint(); } }, 'Remettre par défaut')));
   const drop = $('.drop-img', form);
-  let img = null, blob = null, turn = 0, changed = false;
-  const paint = () => { drop.hidden = !img; fillPad(pad, { color: form.color.value, text: form.title.value.trim() || fallback, img }); };
-  form.addEventListener('input', paint);
-  drop.addEventListener('click', () => { turn++; form.image.value = ''; img = blob = null; changed = true; paint(); });
+  let img = null, blob = null, turn = 0, changed = false, layout = { t: null, i: null }, cur = 't', ratio = 1;
+  const text = () => form.title.value.trim() || fallback;
+  const box = () => layoutOf(layout, text(), !!img)[cur];
+  const cover = () => ({ x: 50, y: 50, w: 100 * Math.max(ratio, 1), h: 100 * Math.max(1 / ratio, 1), r: 0 });
+  function touch(part) {
+    const n = { ...box(), ...part };
+    for (const k of ['x', 'y', 'w', 'h', 'r']) n[k] = Math.round(n[k] * 10) / 10;
+    Object.assign(n, cleanBox(n, n));
+    layout = { ...layout, [cur]: n }; paint();
+  }
+  function paint() {
+    if (!img) cur = 't';
+    drop.hidden = !img;
+    fillPad(pad, { color: form.color.value, text: text(), img, layout });
+    seg.replaceChildren(tabs(img ? [['t', 'Texte'], ['i', 'Image']] : [['t', 'Texte']], cur, k => { cur = k; paint(); }));
+    const b = box();
+    size.input.value = Math.max(b.w, b.h); width.input.value = b.w; height.input.value = b.h; turnR.input.value = b.r;
+    onlyText.hidden = cur !== 't'; band.checked = !!b.b;
+    $$('button', inks).forEach(x => x.setAttribute('aria-pressed', x.dataset.ink === b.c));
+    frameSel();
+  }
+  const pxSize = () => { const b = box(), W = stage.clientWidth, t = $('b', pad); return cur === 'i' ? [b.w / 100 * W, b.h / 100 * W] : [t.offsetWidth * b.w / 100, t.offsetHeight * b.h / 100]; };
+  // Les poignées restent toujours dans le carré, même si l'élément en sort.
+  function frameSel() {
+    const W = stage.clientWidth; if (!W) return;
+    const b = box(), [w, h] = pxSize(), a = b.r * Math.PI / 180, cx = b.x / 100 * W, cy = b.y / 100 * W;
+    Object.assign(sel.style, { width: w + 'px', height: h + 'px', left: cx - w / 2 + 'px', top: cy - h / 2 + 'px', transform: `rotate(${b.r}deg)` });
+    for (const [k, dx, dy] of [['se', w / 2, h / 2], ['e', w / 2, 0], ['s', 0, h / 2], ['r', 0, -h / 2 - 18]]) {
+      const lim = v => Math.min(W, Math.max(0, v));
+      hd[k].style.left = lim(cx + dx * Math.cos(a) - dy * Math.sin(a)) + 'px';
+      hd[k].style.top = lim(cy + dx * Math.sin(a) + dy * Math.cos(a)) + 'px';
+      hd[k].style.rotate = b.r + 'deg';
+    }
+  }
+  let drag = null;
+  stage.addEventListener('pointerdown', e => {
+    if (drag || e.button) return;
+    const h = e.target.dataset.h;
+    if (!h) { const next = e.target.tagName === 'B' ? 't' : e.target.tagName === 'IMG' ? 'i' : cur; if (next !== cur) { cur = next; paint(); } }
+    stage.setPointerCapture(e.pointerId);
+    drag = { id: e.pointerId, h, x: e.clientX, y: e.clientY, b: box(), px: pxSize() };
+  });
+  stage.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const W = stage.clientWidth, dx = e.clientX - drag.x, dy = e.clientY - drag.y, { b, px: [w, h] } = drag, a = b.r * Math.PI / 180;
+    const lx = dx * Math.cos(a) + dy * Math.sin(a), ly = dy * Math.cos(a) - dx * Math.sin(a), snap = (v, to, by) => Math.abs(v - to) < by ? to : v;
+    if (!drag.h) touch({ x: snap(clamp(b.x + dx / W * 100, 0, 100), 50, 2), y: snap(clamp(b.y + dy / W * 100, 0, 100), 50, 2) });
+    else if (drag.h === 'e') touch({ w: Math.max(10, b.w * (1 + 2 * lx / w)) });
+    else if (drag.h === 's') touch({ h: Math.max(10, b.h * (1 + 2 * ly / h)) });
+    else if (drag.h === 'se') { const f = Math.max(10 / Math.min(b.w, b.h), 1 + 2 * (lx * w + ly * h) / (w * w + h * h)); touch({ w: b.w * f, h: b.h * f }); }
+    else {
+      const r = stage.getBoundingClientRect(), ang = Math.atan2(e.clientY - r.top - b.y / 100 * W, e.clientX - r.left - b.x / 100 * W) * 180 / Math.PI + 90;
+      const deg = ang > 180 ? ang - 360 : ang;
+      touch({ r: snap(snap(snap(deg, 0, 5), 90, 5), -90, 5) });
+    }
+  });
+  const end = e => { if (drag?.id === e.pointerId) drag = null; };
+  stage.addEventListener('pointerup', end); stage.addEventListener('pointercancel', end);
+  new ResizeObserver(frameSel).observe(stage);
+  document.fonts.ready.then(frameSel);
+  form.addEventListener('input', e => { if (e.target === form.title || e.target.name === 'color') paint(); });
+  drop.addEventListener('click', () => { turn++; form.image.value = ''; img = blob = null; changed = true; layout.i = null; paint(); });
   form.image.addEventListener('change', async () => {
     const t = ++turn, file = form.image.files[0];
     $('.error', form).textContent = '';
     if (!file) return;
     try {
-      const b = await squareImage(file);
+      const p = await prepareImage(file);
       if (t !== turn) return;
-      blob = b; img = URL.createObjectURL(b); changed = true;
+      blob = p.blob; ratio = p.ratio; img = URL.createObjectURL(blob); changed = true;
+      layout.i = cover(); cur = 'i';
     } catch (e) { form.image.value = ''; $('.error', form).textContent = explain(e); }
     paint();
   });
   return {
     reset(item) {
-      form.reset(); turn++; blob = null; changed = false; img = item ? imageOf(item) : null;
-      if (item) { form.title.value = item.title; form.color.value = item.color; }
+      form.reset(); turn++; blob = null; changed = false; cur = 't'; ratio = 1; img = item ? imageOf(item) : null;
+      layout = { t: item?.layout?.t || null, i: item?.layout?.i || null };
+      if (item) {
+        form.title.value = item.title ?? item.name; form.color.value = item.color;
+        if (img) { const n = turn, pic = new Image(); pic.onload = () => { if (n === turn) ratio = pic.naturalWidth / pic.naturalHeight; }; pic.src = img; }
+      }
       $('.error', form).textContent = ''; paint();
     },
-    image: () => blob, changed: () => changed,
+    frame: frameSel, image: () => blob, changed: () => changed,
+    layout: () => layout.t || layout.i ? layout : null,
   };
 }
 const soundEd = setupEditor($('#sound-form'), '', 'Ton texte');
@@ -591,9 +721,9 @@ async function upload(bucket, ext, blob) {
   return path;
 }
 const removeFiles = (bucket, paths) => paths.length ? db.storage.from(bucket).remove(paths) : null;
-async function copyFile(from, to, path, ext, type) {
-  const old = check(await db.storage.from(from).download(path));
-  return upload(to, ext, new Blob([old], { type }));
+async function copyFile(from, to, path) {
+  const old = check(await db.storage.from(from).download(path)), ext = path.split('.').pop();
+  return upload(to, ext, new Blob([old], { type: { wav: 'audio/wav', webp: 'image/webp', png: 'image/png' }[ext] || 'image/jpeg' }));
 }
 onSubmit(sf, async f => {
   const old = editing, title = f.title.value.trim();
@@ -601,16 +731,16 @@ onSubmit(sf, async f => {
   if (!title) throw oops('Écris un texte pour le bouton.');
   const is_public = f.vis.value === 'public', kind = is_public ? 'public' : 'private';
   const oldKind = old && (old.is_public ? 'public' : 'private'), moved = old && old.is_public !== is_public;
-  const row = { title, color: f.color.value, is_public }, added = { sounds: [], images: [] };
+  const row = { title, color: f.color.value, is_public, layout: soundEd.layout() }, added = { sounds: [], images: [] };
   try {
     if (!old || newAudio || (source && startAt() > 0)) {
       const { blob, ms } = await cutWav(source, startAt());
       added.sounds.push(row.audio_path = await upload('sounds-' + kind, 'wav', blob));
       row.duration_ms = ms;
-    } else if (moved) added.sounds.push(row.audio_path = await copyFile('sounds-' + oldKind, 'sounds-' + kind, old.audio_path, 'wav', 'audio/wav'));
-    if (soundEd.image()) added.images.push(row.image_path = await upload('images-' + kind, 'jpg', soundEd.image()));
+    } else if (moved) added.sounds.push(row.audio_path = await copyFile('sounds-' + oldKind, 'sounds-' + kind, old.audio_path));
+    if (soundEd.image()) added.images.push(row.image_path = await upload('images-' + kind, extOf(soundEd.image()), soundEd.image()));
     else if (soundEd.changed()) row.image_path = null;
-    else if (moved && old.image_path) added.images.push(row.image_path = await copyFile('images-' + oldKind, 'images-' + kind, old.image_path, 'jpg', 'image/jpeg'));
+    else if (moved && old.image_path) added.images.push(row.image_path = await copyFile('images-' + oldKind, 'images-' + kind, old.image_path));
     if (old) { if (!check(await db.from('sounds').update(row).eq('id', old.id).select('id')).length) throw oops("Ce son n'existe plus."); }
     else check(await db.from('sounds').insert(row));
   } catch (e) {
@@ -630,23 +760,39 @@ onSubmit(sf, async f => {
   if (location.hash === to) render(); else location.hash = to;
 });
 
-let folderFor = null;
-function openFolder(s = null) { if (needAccount()) return; folderFor = s; folderEd.reset(); $('#dlg-folder').showModal(); }
+let folderFor = null, folderOld = null;
+function openFolder(old = null, s = null) {
+  if (needAccount()) return;
+  folderFor = s; folderOld = old; folderEd.reset(old);
+  $('#folder-title').textContent = old ? 'Modifier le dossier' : 'Nouveau dossier';
+  $('#folder-submit').textContent = old ? 'Enregistrer' : 'Créer le dossier';
+  $('#dlg-folder').showModal(); folderEd.frame();
+}
 onSubmit($('#folder-form'), async f => {
-  if (!f.title.value.trim()) throw oops('Donne un nom au dossier.');
-  const image_path = folderEd.image() ? await upload('images-private', 'jpg', folderEd.image()) : null;
-  let row;
-  try { row = check(await db.from('folders').insert({ name: f.title.value.trim(), color: f.color.value, image_path }).select('id,name,color,image_path').single()); }
-  catch (e) { if (image_path) await db.storage.from('images-private').remove([image_path]); throw e; }
-  folders.push(row); $('#dlg-folder').close();
+  const name = f.title.value.trim(), old = folderOld, file = folderEd.image();
+  if (!name) throw oops('Donne un nom au dossier.');
+  const row = { name, color: f.color.value, layout: folderEd.layout() }, COL = 'id,name,color,image_path,layout';
+  if (file) row.image_path = await upload('images-private', extOf(file), file);
+  else if (old && folderEd.changed()) row.image_path = null;
+  let saved;
+  try { saved = check(await (old ? db.from('folders').update(row).eq('id', old.id) : db.from('folders').insert(row)).select(COL).single()); }
+  catch (e) { if (row.image_path) await db.storage.from('images-private').remove([row.image_path]); throw e; }
+  if (old) {
+    if ('image_path' in row && old.image_path) await db.storage.from('images-private').remove([old.image_path]);
+    folders = folders.map(x => x.id === old.id ? saved : x);
+  } else folders.push(saved);
+  await signImages([saved]);
+  $('#dlg-folder').close();
   if (folderFor) {
-    check(await db.from('folder_sounds').insert({ folder_id: row.id, sound_id: folderFor.id }));
-    inFolder.add(fkey(row.id, folderFor.id)); toast('Son rangé dans « ' + row.name + ' ».');
-  } else toast('Dossier créé.');
+    check(await db.from('folder_sounds').insert({ folder_id: saved.id, sound_id: folderFor.id }));
+    inFolder.add(fkey(saved.id, folderFor.id)); toast('Son rangé dans « ' + saved.name + ' ».');
+  } else toast(old ? 'Dossier modifié.' : 'Dossier créé.');
   render();
 });
 
 /* ---------- Démarrage ---------- */
+// Dans les apps, l'onglet de téléchargement ne sert à rien.
+if (/SoundboardApp/.test(navigator.userAgent)) $('[data-nav=app]').hidden = true;
 $$('dialog').forEach(d => {
   $('.close', d).addEventListener('click', () => d.close());
   let down; d.addEventListener('pointerdown', e => { down = e.target === d; });

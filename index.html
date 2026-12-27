@@ -7,8 +7,11 @@
 <meta name="description" content="Clique, ça fait du bruit. Écoute, vote et publie des sons de 5 secondes maximum.">
 <meta name="theme-color" content="#d92316">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect y='4' width='32' height='28' rx='7' fill='%238f150d'/%3E%3Crect width='32' height='28' rx='7' fill='%23ff7a1a'/%3E%3C/svg%3E">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Soundboard">
 <link rel="preload" href="fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <header>
@@ -16,6 +19,7 @@
   <nav aria-label="Navigation">
     <a href="#/" data-nav="accueil">Accueil</a>
     <a href="#/liste" data-nav="liste">Ma liste</a>
+    <a href="#/app" data-nav="app" hidden>L'app</a>
     <a href="#/signalements" data-nav="signalements" hidden>Signalements</a>
   </nav>
   <div class="account">
@@ -92,7 +96,7 @@
 <dialog id="dlg-folder" aria-labelledby="folder-title">
   <form id="folder-form">
     <button type="button" class="close" aria-label="Fermer">×</button>
-    <h2 id="folder-title">Nouveau dossier</h2>
+    <h2 id="folder-title"></h2>
     <div class="editor">
       <div class="preview"></div>
       <div class="fields">
@@ -103,7 +107,7 @@
     </div>
     <fieldset class="colors"><legend>Couleur</legend></fieldset>
     <p class="error" role="alert"></p>
-    <button class="btn red wide">Créer le dossier</button>
+    <button class="btn red wide" id="folder-submit"></button>
   </form>
 </dialog>
 
@@ -133,6 +137,34 @@
     <button class="btn red wide">Supprimer définitivement</button>
   </form>
 </dialog>
+
+<template id="page-app">
+  <h1 class="page-title">Prends tes sons partout</h1>
+  <p class="lead">Connecte-toi avec le même compte : tes sons, tes favoris et tes dossiers sont les mêmes sur le site et dans les apps.</p>
+  <div class="apps">
+    <section class="app-card">
+      <h2>Sur ordinateur</h2>
+      <p>Windows 10 ou 11.</p>
+      <a class="btn red" href="https://github.com/edolorax/soundboard-en-ligne/releases/latest/download/Soundboard-En-Ligne-Windows.exe">Télécharger pour Windows</a>
+      <details><summary>Comment l'installer</summary>
+        <ol><li>Ouvre le fichier téléchargé.</li><li>Si Windows affiche « Windows a protégé votre ordinateur », clique sur « Informations complémentaires », puis « Exécuter quand même ». Ce message apparaît parce que l'app est nouvelle et n'est pas signée.</li><li>L'app s'ouvre et s'ajoute au menu Démarrer.</li></ol>
+      </details>
+    </section>
+    <section class="app-card">
+      <h2>Sur téléphone Android</h2>
+      <p>Android 10 ou plus récent.</p>
+      <a class="btn red" href="https://github.com/edolorax/soundboard-en-ligne/releases/latest/download/Soundboard-En-Ligne-Android.apk">Télécharger pour Android</a>
+      <details><summary>Comment l'installer</summary>
+        <ol><li>Ouvre le fichier téléchargé depuis ton téléphone.</li><li>Autorise ton navigateur à installer des applications si Android le demande.</li><li>Appuie sur « Installer ».</li></ol>
+      </details>
+    </section>
+    <section class="app-card">
+      <h2>Sur iPhone</h2>
+      <p>Pas de fichier à télécharger : ajoute le site à ton écran d'accueil.</p>
+      <ol><li>Ouvre ce site dans Safari.</li><li>Appuie sur Partager.</li><li>Choisis « Sur l'écran d'accueil ».</li></ol>
+    </section>
+  </div>
+</template>
 
 <template id="page-regles">
   <article class="text">
@@ -174,6 +206,6 @@
 </template>
 
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>
