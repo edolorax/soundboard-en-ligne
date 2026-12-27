@@ -8,3 +8,5 @@ local.properties
 keystore.properties
 /android.png
 /windows.png
+apps/desktop/vbcable/
+apps/desktop/vbcable.zip

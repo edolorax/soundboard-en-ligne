@@ -28,6 +28,10 @@ jobs:
           npm install --no-save --prefix $env:RUNNER_TEMP playwright-core
           $env:NODE_PATH = "$env:RUNNER_TEMP/node_modules"
           node apps/tests/desktop.js $exe.FullName
+          if ($LASTEXITCODE) { exit 1 }
+          $driver = pnputil /enum-drivers | Select-String -Pattern 'vbMmeCable|VB-Audio'
+          $driver
+          if (-not $driver) { throw 'Pilote VB-CABLE absent' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

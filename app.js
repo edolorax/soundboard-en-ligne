@@ -169,7 +169,7 @@ async function micOn() {
     await listAudio();
     const input = mic.mics.find(d => d.deviceId === out.micId) || mic.mics[0];
     const cable = mic.cables.find(d => d.deviceId === out.cableId) || mic.cables.find(d => /cable input/i.test(d.label)) || mic.cables[0];
-    if (!cable) throw oops("Aucun câble audio virtuel trouvé. Installe VB-CABLE (étape 1), redémarre l'ordinateur, puis réessaie.");
+    if (!cable) throw oops("Aucun câble audio virtuel trouvé. Installe-le (étape 1), redémarre l'ordinateur, puis réessaie.");
     if (!input) throw oops('Aucun micro trouvé. Branche ton micro, puis réessaie.');
     if (stream.getAudioTracks()[0].getSettings().deviceId !== input.deviceId) { stream.getTracks().forEach(t => t.stop()); stream = await openMic(input.deviceId); }
     c = new AudioContext({ latencyHint: 'interactive' });
@@ -312,6 +312,20 @@ function renameDevice(d, done) {
   } }, el('label', {}, 'Nom', input), el('button', { class: 'btn red wide' }, 'Enregistrer')));
   $('#dlg-more').showModal();
 }
+let cableState = '';
+function cableStep(link) {
+  const credit = el('small', {}, link('https://www.vb-cable.com', 'VB-CABLE (www.vb-cable.com)'), " est un donationware de VB-Audio : toutes les participations sont les bienvenues.");
+  if (mic.cables.length) return el('li', {}, 'Le câble audio est installé. ', credit);
+  if (!window.SoundboardDesktop) return el('li', {}, "Installe le câble audio qui relie le site à Discord. Le plus simple : la ", link('https://github.com/edolorax/soundboard-en-ligne/releases/latest/download/Soundboard-En-Ligne-Windows.exe', "dernière version de l'app Windows"), " l'installe en un clic. ", credit);
+  const text = { wait: 'Installation…', ok: "Câble installé. Redémarre l'ordinateur, puis reviens ici.", refus: "L'installation n'a pas abouti. Réessaie et accepte la demande de Windows." }[cableState];
+  return el('li', {}, "Installe le câble audio qui relie l'app à Discord, puis redémarre l'ordinateur. Windows te demandera ton accord.",
+    el('button', { class: 'btn red wide', type: 'button', style: 'margin:10px 0', disabled: cableState === 'wait' ? '' : null, onclick: async () => {
+      cableState = 'wait'; refreshOutput();
+      cableState = await window.SoundboardDesktop.installCable().catch(() => 'refus');
+      await listAudio().catch(() => {}); refreshOutput();
+    } }, 'Installer le câble audio'),
+    text ? el('p', { role: 'status', class: 'on-air' }, text) : '', credit);
+}
 function micPanel() {
   const box = el('section', { class: 'panel' }, el('h2', {}, 'Dans ton micro (Discord, jeux…)'));
   const link = (href, t) => el('a', { href, target: '_blank', rel: 'noopener' }, t);
@@ -341,7 +355,7 @@ function micPanel() {
     el('button', { class: 'btn wide ' + (mic.on ? 'ghost-dark' : 'red'), type: 'button', disabled: micBusy ? '' : null, onclick: () => toggle(!mic.on) }, mic.on ? 'Arrêter' : micBusy ? 'Activation…' : "Activer l'envoi dans le micro"),
     el('details', { open: mic.on ? null : '' }, el('summary', {}, 'À régler une seule fois'),
       el('ol', {},
-        el('li', {}, 'Installe ', link('https://vb-audio.com/Cable/', 'VB-CABLE'), " (gratuit) : ouvre le zip, lance VBCABLE_Setup_x64 en administrateur, puis redémarre l'ordinateur. Il crée le câble qui relie le site à Discord."),
+        cableStep(link),
         el('li', {}, 'Dans Windows, Paramètres, Système, Son : vérifie que ton casque et ton vrai micro sont toujours choisis par défaut.'),
         el('li', {}, "Clique sur « Activer l'envoi dans le micro » ici."),
         el('li', {}, 'Dans Discord, Paramètres utilisateur, Voix et vidéo : choisis « CABLE Output » comme périphérique d\'entrée. Garde ton casque en sortie.'),
@@ -516,7 +530,7 @@ async function render() {
   const stale = () => mine !== run;
   try {
     if (text) { main.replaceChildren(text.content.cloneNode(true)); scrollTo(0, 0); }
-    else if (cur === 'sortie') outputPage();
+    else if (cur === 'sortie') { outputPage(); if (window.SoundboardDesktop && !mic.cables.length) listAudio().then(() => mic.cables.length && refreshOutput()).catch(() => {}); }
     else if (cur === 'signalements') await reportsPage(stale);
     else if (cur === 'accueil') await home(stale);
     else if (!me) main.replaceChildren(empty('Ta liste à toi', 'Crée un compte pour garder tes sons préférés, ajouter les tiens et les ranger dans des dossiers.', 'Créer un compte', () => openAuth('signup')));
