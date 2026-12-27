@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="apple-mobile-web-app-title" content="Soundboard">
 <link rel="preload" href="fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <header>
@@ -19,6 +19,7 @@
   <nav aria-label="Navigation">
     <a href="#/" data-nav="accueil">Accueil</a>
     <a href="#/liste" data-nav="liste">Ma liste</a>
+    <a href="#/sortie" data-nav="sortie">Sortie</a>
     <a href="#/app" data-nav="app">L'app</a>
     <a href="#/signalements" data-nav="signalements" hidden>Signalements</a>
   </nav>
@@ -158,11 +159,6 @@
         <ol><li>Ouvre le fichier téléchargé depuis ton téléphone.</li><li>Autorise ton navigateur à installer des applications si Android le demande.</li><li>Appuie sur « Installer ».</li></ol>
       </details>
     </section>
-    <section class="app-card">
-      <h2>Sur iPhone</h2>
-      <p>Pas de fichier à télécharger : ajoute le site à ton écran d'accueil.</p>
-      <ol><li>Ouvre ce site dans Safari.</li><li>Appuie sur Partager.</li><li>Choisis « Sur l'écran d'accueil ».</li></ol>
-    </section>
   </div>
 </template>
 
@@ -191,9 +187,11 @@
       <li>Ton e-mail et ton mot de passe (chiffré, personne ne peut le lire), pour te connecter.</li>
       <li>Ton pseudo et tes sons publics, avec leur image : ils sont visibles par tout le monde.</li>
       <li>Tes sons privés, votes, favoris et dossiers, pour faire fonctionner ta liste. Les autres utilisateurs ne les voient pas.</li>
+      <li>Le nom de tes appareils connectés, pour lancer un son de l'un à l'autre.</li>
       <li>Tes signalements, pour modérer le site.</li>
       <li>Des informations techniques, comme l'adresse IP, dans les journaux des hébergeurs, pour la sécurité.</li>
     </ul>
+    <p>Si tu actives l'envoi dans le micro, ta voix est mélangée aux sons directement sur ton ordinateur. Elle n'est ni enregistrée, ni envoyée au site.</p>
     <p>Ces données servent à te fournir le service. La modération et les journaux servent à garder le site sûr.</p>
     <h2>Où</h2>
     <p>Les comptes, les sons et les images sont stockés chez Supabase, à Paris. Les pages du site sont hébergées par GitHub, aux États-Unis. Ton navigateur garde ta connexion en mémoire pour t'éviter de te reconnecter ; il n'y a pas d'autre traceur.</p>
@@ -206,6 +204,6 @@
 </template>
 
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

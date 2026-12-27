@@ -92,8 +92,8 @@ function load(s) {
 }
 const padsOf = id => $$(`.pad[data-id="${id}"]`);
 function stop(id) {
-  const src = playing.get(id);
-  if (src) { src.onended = null; src.stop(); playing.delete(id); }
+  for (const src of playing.get(id) || []) { src.onended = null; src.stop(); }
+  playing.delete(id);
   padsOf(id).forEach(p => p.classList.remove('playing'));
 }
 // Un clic = une lecture. Le même son se coupe et repart, les autres continuent.
@@ -112,16 +112,242 @@ async function play(s) {
 }
 function startBuffer(id, buf, from) {
   stop(id);
-  const src = audio().createBufferSource();
-  src.buffer = buf; src.connect(ctx.destination);
-  src.onended = () => stop(id);
-  src.start(0, from, MAX);
-  playing.set(id, src);
+  const outs = [], toMic = mic.on && id !== 'preview';
+  if (!toMic || out.hear) outs.push([audio(), ctx.destination]);
+  if (toMic) outs.push([mic.ctx, mic.sounds]);
+  playing.set(id, outs.map(([c, dest], i) => {
+    const src = c.createBufferSource();
+    src.buffer = buf; src.connect(dest);
+    if (!i) src.onended = () => stop(id);
+    src.start(0, from, MAX);
+    return src;
+  }));
+  animate(id, Math.min(MAX, buf.duration - from));
+}
+function animate(id, seconds) {
   padsOf(id).forEach(p => {
+    p.classList.remove('playing');
     void p.offsetWidth; // relance l'animation depuis le début
-    p.style.setProperty('--dur', Math.min(MAX, buf.duration - from) + 's');
+    p.style.setProperty('--dur', seconds + 's');
     p.classList.add('playing');
   });
+}
+
+/* ---------- Envoi dans le micro ----------
+   Voix + sons sont mélangés puis envoyés vers un câble audio virtuel,
+   que Discord utilise ensuite comme micro. */
+const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
+let out = { micId: '', cableId: '', voice: 100, sounds: 100, hear: true };
+try { out = { ...out, ...JSON.parse(store('sb-sortie')) }; } catch {}
+const setOut = part => { Object.assign(out, part); store('sb-sortie', JSON.stringify(out)); };
+const mic = { on: false, turn: 0, mics: [], cables: [] };
+const CABLE = /cable|vb-audio|voicemeeter|blackhole|virtual/i;
+const onPhone = /Android|iPhone|iPad/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
+const oldApp = /Electron/.test(navigator.userAgent) && /SoundboardApp\/1\.0/.test(navigator.userAgent);
+const canMic = !onPhone && !oldApp && !!navigator.mediaDevices && 'setSinkId' in (window.AudioContext?.prototype || {});
+const openMic = id => navigator.mediaDevices.getUserMedia({ audio: { ...(id && { deviceId: { exact: id } }), echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+async function listAudio() {
+  const all = await navigator.mediaDevices.enumerateDevices();
+  // Un câble choisi comme micro ferait une boucle : on ne le propose pas.
+  mic.mics = all.filter(d => d.kind === 'audioinput' && d.label && !CABLE.test(d.label));
+  mic.cables = all.filter(d => d.kind === 'audiooutput' && CABLE.test(d.label) && !['default', 'communications'].includes(d.deviceId));
+}
+function micOff() {
+  mic.turn++;
+  [...playing.keys()].forEach(stop);
+  mic.stream?.getTracks().forEach(t => { t.onended = null; t.stop(); });
+  mic.ctx?.close();
+  mic.on = false; mic.stream = mic.ctx = null;
+  $('[data-nav=sortie]').classList.remove('live');
+}
+async function micOn() {
+  micOff();
+  const turn = mic.turn;
+  let stream, c;
+  try {
+    stream = await openMic('');
+    await listAudio();
+    const input = mic.mics.find(d => d.deviceId === out.micId) || mic.mics[0];
+    const cable = mic.cables.find(d => d.deviceId === out.cableId) || mic.cables.find(d => /cable input/i.test(d.label)) || mic.cables[0];
+    if (!cable) throw oops("Aucun câble audio virtuel trouvé. Installe VB-CABLE (étape 1), redémarre l'ordinateur, puis réessaie.");
+    if (!input) throw oops('Aucun micro trouvé. Branche ton micro, puis réessaie.');
+    if (stream.getAudioTracks()[0].getSettings().deviceId !== input.deviceId) { stream.getTracks().forEach(t => t.stop()); stream = await openMic(input.deviceId); }
+    c = new AudioContext({ latencyHint: 'interactive' });
+    await c.setSinkId(cable.deviceId);
+    await c.resume();
+    if (turn !== mic.turn) throw null;
+    const voice = c.createGain(), sounds = c.createGain();
+    voice.gain.value = out.voice / 100; sounds.gain.value = out.sounds / 100;
+    c.createMediaStreamSource(stream).connect(voice).connect(c.destination);
+    sounds.connect(c.destination);
+    stream.getAudioTracks()[0].onended = () => { micOff(); toast('Micro débranché : envoi arrêté.'); refreshOutput(); };
+    Object.assign(mic, { on: true, stream, ctx: c, voice, sounds, input: input.deviceId, cable: cable.deviceId });
+    $('[data-nav=sortie]').classList.add('live');
+    takePlayer(true);
+  } catch (e) {
+    stream?.getTracks().forEach(t => t.stop()); c?.close();
+    if (!e) return;
+    if (e.name === 'NotAllowedError') throw oops("L'accès au micro est refusé. Autorise-le dans les réglages de ton navigateur ou de Windows, puis réessaie.");
+    if (e.name === 'NotFoundError') throw oops('Aucun micro trouvé. Branche ton micro, puis réessaie.');
+    if (e.name === 'NotReadableError') throw oops('Ton micro est bloqué par une autre application. Ferme-la, puis réessaie.');
+    throw e;
+  }
+}
+
+/* ---------- Plusieurs appareils ---------- */
+let DEVICE = store('sb-appareil');
+if (!/^[0-9a-f-]{36}$/.test(DEVICE || '')) { DEVICE = crypto.randomUUID(); store('sb-appareil', DEVICE); }
+let devices = [], online = new Set(), line = null, lineUp = false;
+function deviceName() {
+  const ua = navigator.userAgent, app = /SoundboardApp/.test(ua);
+  const kind = /iPhone/.test(ua) ? 'iPhone' : onPhone ? 'Téléphone' : 'Ordinateur';
+  return kind + (app ? ' (app)' : /Edg\//.test(ua) ? ' (Edge)' : /Firefox/.test(ua) ? ' (Firefox)' : /Chrome/.test(ua) ? ' (Chrome)' : /Safari/.test(ua) ? ' (Safari)' : '');
+}
+// Si le site est ouvert dans plusieurs onglets, un seul joue les sons venus d'ailleurs.
+let player = !navigator.locks, playerAsk = 0;
+function takePlayer(steal = false) {
+  const n = ++playerAsk;
+  navigator.locks?.request('sb-lecteur', steal ? { steal: true } : {}, () => { player = true; return new Promise(() => {}); })
+    .catch(() => { if (n === playerAsk) { player = false; takePlayer(); } });
+}
+takePlayer();
+// Seule la demande la plus récente compte : une réponse en retard n'écrase pas un choix.
+let devicesAsk = 0;
+async function loadDevices() {
+  if (!me) return;
+  const n = ++devicesAsk, read = async () => check(await db.from('devices').select('id,name,plays').order('created_at'));
+  let list = await read();
+  if (n !== devicesAsk) return;
+  if (!list.some(d => d.id === DEVICE)) {
+    check(await db.from('devices').upsert({ id: DEVICE, name: deviceName() }, { onConflict: 'user_id,id', ignoreDuplicates: true }));
+    list = await read();
+    if (n !== devicesAsk) return;
+    tellDevices();
+  }
+  devices = list;
+  refreshOutput();
+}
+const tellDevices = () => { if (lineUp) line.send({ type: 'broadcast', event: 'devices', payload: {} }); };
+async function connectLine() {
+  if (line) { db.removeChannel(line); line = null; }
+  lineUp = false; devices = []; online = new Set();
+  if (!me) return;
+  const l = line = db.channel('user:' + me.id, { config: { private: true, broadcast: { self: false }, presence: { key: DEVICE } } });
+  l.on('broadcast', { event: 'devices' }, () => loadDevices().catch(console.error))
+    .on('broadcast', { event: 'play' }, ({ payload }) => {
+      if (payload.from === DEVICE || !player || !payload.to?.includes(DEVICE)) return;
+      play(payload.sound);
+      if (ctx.state !== 'running') toast('Clique une fois sur la page pour autoriser le son sur cet appareil.');
+    })
+    .on('presence', { event: 'sync' }, () => {
+      if (l !== line) return;
+      online = new Set(Object.keys(l.presenceState()));
+      if ([...online].some(id => !devices.some(d => d.id === id))) loadDevices().catch(console.error);
+      refreshOutput();
+    })
+    .subscribe(status => {
+      if (l !== line) return;
+      lineUp = status === 'SUBSCRIBED';
+      if (lineUp) { l.track({}); loadDevices().catch(console.error); }
+    });
+  await loadDevices();
+}
+// Sans appareil coché, le son joue ici. Sinon, il joue seulement sur les appareils cochés.
+function launch(s) {
+  audio();
+  const on = devices.filter(d => d.plays);
+  if (!me || !on.length) return play(s);
+  const here = on.some(d => d.id === DEVICE), others = on.filter(d => d.id !== DEVICE);
+  if (here) play(s);
+  if (!others.length) return;
+  const ready = lineUp && others.some(d => online.has(d.id));
+  if (ready) {
+    line.send({ type: 'broadcast', event: 'play', payload: { from: DEVICE, to: others.map(d => d.id), sound: { id: s.id, is_public: s.is_public, audio_path: s.audio_path, title: s.title } } });
+    if (!here) { stop(s.id); animate(s.id, s.duration_ms / 1000); setTimeout(() => playing.has(s.id) || padsOf(s.id).forEach(p => p.classList.remove('playing')), s.duration_ms); }
+  } else if (!here) toast(others.map(d => d.name).join(', ') + ' : pas connecté. Ouvre le site ou l\'app dessus, ou change la sortie.');
+}
+
+const refreshOutput = () => { if (location.hash === '#/sortie' && $('#sortie')) outputPage(); };
+let micError = '', micBusy = false;
+function outputPage() {
+  if (main.contains(document.activeElement) && document.activeElement.type === 'range') return;
+  main.replaceChildren(el('div', { class: 'bar' }, el('h1', {}, 'Où jouent tes sons')), el('div', { class: 'outs', id: 'sortie' }, devicesPanel(), micPanel()));
+}
+function devicesPanel() {
+  const box = el('section', { class: 'panel' }, el('h2', {}, 'Sur quels appareils ?'));
+  if (!me) {
+    box.append(el('p', {}, "Connecte-toi pour lancer un son sur un appareil depuis un autre, par exemple sur l'ordinateur depuis ton téléphone."), el('button', { class: 'btn red', type: 'button', onclick: () => openAuth('login') }, 'Me connecter'));
+    return box;
+  }
+  const save = async (d, part) => {
+    devicesAsk++;
+    devices = devices.map(x => x.id === d.id ? { ...x, ...part } : x);
+    refreshOutput();
+    try { check(await db.from('devices').update(part).eq('id', d.id).eq('user_id', me.id)); tellDevices(); }
+    catch (e) { toast(explain(e)); }
+    loadDevices().catch(console.error);
+  };
+  box.append(el('p', {}, devices.some(d => d.plays) ? "Quel que soit l'appareil où tu cliques, le son joue seulement sur les appareils cochés." : "Rien n'est coché : chaque son joue sur l'appareil où tu cliques. Coche un ou plusieurs appareils pour choisir."));
+  for (const d of devices) {
+    const here = d.id === DEVICE, up = here || online.has(d.id);
+    box.append(el('div', { class: 'dev' },
+      el('label', {}, el('input', { type: 'checkbox', checked: d.plays ? '' : null, onchange: e => save(d, { plays: e.target.checked }) }),
+        el('span', {}, d.name, el('small', {}, here ? 'Cet appareil' : up ? 'Connecté' : 'Pas connecté'))),
+      el('button', { class: 'link', type: 'button', onclick: () => renameDevice(d, name => save(d, { name })) }, 'Renommer'),
+      here || up ? '' : el('button', { class: 'link', type: 'button', onclick: async () => {
+        try { check(await db.from('devices').delete().eq('id', d.id).eq('user_id', me.id)); devicesAsk++; devices = devices.filter(x => x.id !== d.id); tellDevices(); } catch (e) { toast(explain(e)); }
+        refreshOutput();
+      } }, 'Oublier')));
+  }
+  box.append(el('small', {}, "Pour ajouter un appareil, ouvre le site ou l'app dessus avec le même compte. Il doit rester ouvert pour jouer les sons."));
+  return box;
+}
+function renameDevice(d, done) {
+  $('#more-title').textContent = "Renommer l'appareil";
+  const input = el('input', { maxlength: 30, required: '', value: d.name });
+  $('#more-body').replaceChildren(el('form', { onsubmit: e => {
+    e.preventDefault();
+    const n = input.value.trim(); if (!n) return;
+    $('#dlg-more').close(); if (n !== d.name) done(n);
+  } }, el('label', {}, 'Nom', input), el('button', { class: 'btn red wide' }, 'Enregistrer')));
+  $('#dlg-more').showModal();
+}
+function micPanel() {
+  const box = el('section', { class: 'panel' }, el('h2', {}, 'Dans ton micro (Discord, jeux…)'));
+  const link = (href, t) => el('a', { href, target: '_blank', rel: 'noopener' }, t);
+  if (onPhone) {
+    box.append(el('p', {}, "Android et iPhone empêchent une app d'envoyer du son dans le micro d'une autre. Mais ton téléphone peut servir de télécommande :"),
+      el('ol', {}, el('li', {}, "Rejoins l'appel depuis ton ordinateur."), el('li', {}, "Sur l'ordinateur, ouvre cette page et active l'envoi dans le micro."), el('li', {}, "Coche l'ordinateur dans la liste des appareils."), el('li', {}, "Lance tes sons depuis le téléphone : tout l'appel les entend.")));
+    return box;
+  }
+  if (!canMic) {
+    box.append(el('p', {}, oldApp ? "Ta version de l'app est trop ancienne pour cette fonction. Installe la nouvelle par-dessus, sans rien désinstaller." : "Ton navigateur ne permet pas cette fonction. Utilise l'app Windows, Chrome ou Edge."),
+      link('https://github.com/edolorax/soundboard-en-ligne/releases/latest/download/Soundboard-En-Ligne-Windows.exe', "Télécharger l'app Windows"));
+    return box;
+  }
+  const toggle = async on => {
+    if (micBusy) return;
+    micBusy = true; micError = ''; refreshOutput();
+    try { on ? await micOn() : micOff(); } catch (e) { console.error(e); micError = explain(e); }
+    micBusy = false; refreshOutput();
+  };
+  const pick = (label, list, cur, key) => el('label', { class: 'set' }, label, el('select', { onchange: e => { setOut({ [key]: e.target.value }); toggle(true); } },
+    ...list.map(d => el('option', { value: d.deviceId, selected: d.deviceId === cur ? '' : null }, d.label))));
+  const vol = (label, key) => { const node = el('output', {}, out[key] + ' %'); return el('label', { class: 'set' }, label + ' : ', node, el('input', { type: 'range', min: 0, max: 200, step: 5, value: out[key], oninput: e => { setOut({ [key]: +e.target.value }); node.textContent = out[key] + ' %'; if (mic.on) mic[key].gain.value = out[key] / 100; } })); };
+  if (mic.on) box.append(el('p', { class: 'on-air' }, 'Actif : ta voix et tes sons partent dans le câble.'), pick('Ton micro', mic.mics, mic.input, 'micId'), pick('Câble virtuel', mic.cables, mic.cable, 'cableId'), vol('Volume de ta voix', 'voice'), vol('Volume des sons pour les autres', 'sounds'));
+  else box.append(el('p', {}, "Les personnes en appel entendent ta voix et tes sons, même plusieurs à la fois."));
+  if (micError) box.append(el('p', { class: 'error', role: 'alert' }, micError));
+  box.append(el('label', { class: 'set chk' }, el('input', { type: 'checkbox', checked: out.hear ? '' : null, onchange: e => setOut({ hear: e.target.checked }) }), " J'entends aussi mes sons"),
+    el('button', { class: 'btn wide ' + (mic.on ? 'ghost-dark' : 'red'), type: 'button', disabled: micBusy ? '' : null, onclick: () => toggle(!mic.on) }, mic.on ? 'Arrêter' : micBusy ? 'Activation…' : "Activer l'envoi dans le micro"),
+    el('details', { open: mic.on ? null : '' }, el('summary', {}, 'À régler une seule fois'),
+      el('ol', {},
+        el('li', {}, 'Installe ', link('https://vb-audio.com/Cable/', 'VB-CABLE'), " (gratuit) : ouvre le zip, lance VBCABLE_Setup_x64 en administrateur, puis redémarre l'ordinateur. Il crée le câble qui relie le site à Discord."),
+        el('li', {}, 'Dans Windows, Paramètres, Système, Son : vérifie que ton casque et ton vrai micro sont toujours choisis par défaut.'),
+        el('li', {}, "Clique sur « Activer l'envoi dans le micro » ici."),
+        el('li', {}, 'Dans Discord, Paramètres utilisateur, Voix et vidéo : choisis « CABLE Output » comme périphérique d\'entrée. Garde ton casque en sortie.'),
+        el('li', {}, "Toujours dans Discord, désactive la suppression du bruit, l'annulation de l'écho et le contrôle automatique du gain : sinon, Discord coupe tes sons."))),
+    el('small', {}, "Quand l'envoi est arrêté, remets ton micro habituel dans Discord, sinon on ne t'entend plus."));
+  return box;
 }
 
 /* ---------- Compte ---------- */
@@ -147,6 +373,7 @@ async function loadMe(user) {
   }
   $('#account').textContent = me ? me.username : 'Connexion';
   $('[data-nav=signalements]').hidden = !admin;
+  connectLine().catch(console.error);
 }
 function needAccount() {
   if (me) return false;
@@ -236,7 +463,7 @@ function fillPad(pad, { color, text, img, layout }) {
   return pad;
 }
 function soundCard(s) {
-  const pad = fillPad(el('button', { class: 'pad', type: 'button', 'data-id': s.id, onclick: () => play(s), onpointerenter: () => ctx && load(s).catch(() => {}) }), { color: s.color, text: s.title, img: imageOf(s), layout: s.layout });
+  const pad = fillPad(el('button', { class: 'pad', type: 'button', 'data-id': s.id, onclick: () => launch(s), onpointerenter: () => ctx && load(s).catch(() => {}) }), { color: s.color, text: s.title, img: imageOf(s), layout: s.layout });
   if (playing.has(s.id)) pad.classList.add('playing');
   const up = icon('up', 'Pour', () => vote(1), votes.get(s.id) === 1);
   const down = icon('down', 'Contre', () => vote(-1), votes.get(s.id) === -1);
@@ -284,11 +511,12 @@ let sort = 'top', query = '', tab = 'tout', run = 0;
 async function render() {
   const mine = ++run, [, page, id] = location.hash.split('/');
   const text = page && $('#page-' + CSS.escape(page));
-  const cur = page === 'liste' || page === 'dossier' ? 'liste' : page === 'signalements' && admin ? page : page === 'app' ? 'app' : text ? 'texte' : 'accueil';
+  const cur = page === 'liste' || page === 'dossier' ? 'liste' : page === 'signalements' && admin ? page : page === 'app' || page === 'sortie' ? page : text ? 'texte' : 'accueil';
   $$('[data-nav]').forEach(a => a.dataset.nav === cur ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const stale = () => mine !== run;
   try {
     if (text) { main.replaceChildren(text.content.cloneNode(true)); scrollTo(0, 0); }
+    else if (cur === 'sortie') outputPage();
     else if (cur === 'signalements') await reportsPage(stale);
     else if (cur === 'accueil') await home(stale);
     else if (!me) main.replaceChildren(empty('Ta liste à toi', 'Crée un compte pour garder tes sons préférés, ajouter les tiens et les ranger dans des dossiers.', 'Créer un compte', () => openAuth('signup')));
@@ -803,11 +1031,13 @@ $('#add').addEventListener('click', openSound);
 $('#account').addEventListener('click', () => {
   if (!me) return openAuth('login');
   $('#more-title').textContent = me.username;
-  $('#more-body').replaceChildren(el('button', { class: 'btn red wide', type: 'button', onclick: async () => { $('#dlg-more').close(); await db.auth.signOut({ scope: 'local' }); location.hash = '#/'; toast('Tu es déconnecté.'); } }, 'Me déconnecter'),
+  $('#more-body').replaceChildren(el('button', { class: 'btn red wide', type: 'button', onclick: async () => { $('#dlg-more').close(); if (line) { await db.from('devices').delete().eq('id', DEVICE).eq('user_id', me.id); tellDevices(); } await db.auth.signOut({ scope: 'local' }); location.hash = '#/'; toast('Tu es déconnecté.'); } }, 'Me déconnecter'),
     el('button', { class: 'link danger', type: 'button', onclick: () => { $('#dlg-more').close(); $('#delete-form').reset(); $('#delete-form .error').textContent = ''; $('#dlg-delete').showModal(); } }, 'Supprimer mon compte'));
   $('#dlg-more').showModal();
 });
 if (/error_description=/.test(location.hash)) { toast('Ce lien a expiré ou a déjà servi. Demandes-en un nouveau.'); history.replaceState(null, '', location.pathname); }
+navigator.mediaDevices?.addEventListener?.('devicechange', async () => { if (mic.on) { await listAudio(); refreshOutput(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && me) loadDevices().catch(console.error); });
 addEventListener('hashchange', () => { $$('dialog[open]').forEach(d => (d.id === 'dlg-auth' && authMode === 'reset') || d.close()); render(); });
 let known;
 db.auth.onAuthStateChange((event, session) => setTimeout(async () => {
