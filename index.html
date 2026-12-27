@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#d92316">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect y='4' width='32' height='28' rx='7' fill='%238f150d'/%3E%3Crect width='32' height='28' rx='7' fill='%23ff7a1a'/%3E%3C/svg%3E">
 <link rel="preload" href="fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <header>
@@ -16,6 +16,7 @@
   <nav aria-label="Navigation">
     <a href="#/" data-nav="accueil">Accueil</a>
     <a href="#/liste" data-nav="liste">Ma liste</a>
+    <a href="#/signalements" data-nav="signalements" hidden>Signalements</a>
   </nav>
   <div class="account">
     <button class="btn yellow" id="add">Ajouter un son</button>
@@ -24,6 +25,10 @@
 </header>
 
 <main id="main"></main>
+<footer>
+  <a href="#/regles">Règles</a>
+  <a href="#/confidentialite">Confidentialité</a>
+</footer>
 <div id="toast" role="status" aria-live="polite"></div>
 
 <dialog id="dlg-auth" aria-labelledby="auth-title">
@@ -37,6 +42,7 @@
     <label data-for="signup login forgot">E-mail <input name="email" type="email" autocomplete="email"></label>
     <label data-for="signup login reset"><span id="pw-label">Mot de passe</span> <input name="password" type="password" minlength="8"></label>
     <p class="error" role="alert"></p>
+    <p class="note" id="auth-note">En créant un compte, tu acceptes les <a href="#/regles">règles</a>. Tes données : <a href="#/confidentialite">confidentialité</a>.</p>
     <button class="btn red wide" id="auth-submit"></button>
     <p class="links">
       <button type="button" data-mode="signup">Créer un compte</button>
@@ -97,7 +103,67 @@
   <div id="more-body"></div>
 </dialog>
 
+<dialog id="dlg-report" aria-labelledby="report-title">
+  <form id="report-form">
+    <button type="button" class="close" aria-label="Fermer">×</button>
+    <h2 id="report-title">Signaler ce son</h2>
+    <fieldset class="reasons"><legend>Quel est le problème ?</legend></fieldset>
+    <p class="error" role="alert"></p>
+    <button class="btn red wide">Envoyer le signalement</button>
+  </form>
+</dialog>
+
+<dialog id="dlg-delete" aria-labelledby="delete-title">
+  <form id="delete-form">
+    <button type="button" class="close" aria-label="Fermer">×</button>
+    <h2 id="delete-title">Supprimer mon compte</h2>
+    <p>Ton compte, tes sons, tes images, tes votes, tes favoris et tes dossiers seront effacés définitivement.</p>
+    <label>Écris ton pseudo pour confirmer <input name="confirm" autocomplete="off" required></label>
+    <p class="error" role="alert"></p>
+    <button class="btn red wide">Supprimer définitivement</button>
+  </form>
+</dialog>
+
+<template id="page-regles">
+  <article class="text">
+    <h1>Règles</h1>
+    <p>Publie ce qui te fait rire, mais pas :</p>
+    <ul>
+      <li>des insultes, de la haine, des menaces ou du harcèlement ;</li>
+      <li>des sons ou images sexuels, violents ou choquants ;</li>
+      <li>des musiques, extraits ou images que tu n'as pas le droit d'utiliser ;</li>
+      <li>la voix, la photo ou les informations de quelqu'un sans son accord.</li>
+    </ul>
+    <p>Un son qui ne respecte pas ces règles peut être retiré. Pour en signaler un, clique sur les trois points sous le son, puis sur « Signaler ce son ».</p>
+  </article>
+</template>
+
+<template id="page-confidentialite">
+  <article class="text">
+    <h1>Confidentialité</h1>
+    <p>Dernière mise à jour : 27 décembre 2026. Pas de publicité, pas de suivi, et tes données ne sont pas vendues.</p>
+    <h2>Qui s'en occupe</h2>
+    <p>Le site est géré par edolorax. Pour toute question ou demande, <a href="https://github.com/edolorax/soundboard-en-ligne/issues">écris un message sur GitHub</a>. Ces messages sont publics : n'y mets pas d'information personnelle.</p>
+    <h2>Ce qui est enregistré</h2>
+    <ul>
+      <li>Ton e-mail et ton mot de passe (chiffré, personne ne peut le lire), pour te connecter.</li>
+      <li>Ton pseudo et tes sons publics, avec leur image : ils sont visibles par tout le monde.</li>
+      <li>Tes sons privés, votes, favoris et dossiers, pour faire fonctionner ta liste. Les autres utilisateurs ne les voient pas.</li>
+      <li>Tes signalements, pour modérer le site.</li>
+      <li>Des informations techniques, comme l'adresse IP, dans les journaux des hébergeurs, pour la sécurité.</li>
+    </ul>
+    <p>Ces données servent à te fournir le service. La modération et les journaux servent à garder le site sûr.</p>
+    <h2>Où</h2>
+    <p>Les comptes, les sons et les images sont stockés chez Supabase, à Paris. Les pages du site sont hébergées par GitHub, aux États-Unis. Ton navigateur garde ta connexion en mémoire pour t'éviter de te reconnecter ; il n'y a pas d'autre traceur.</p>
+    <h2>Combien de temps</h2>
+    <p>Tant que ton compte existe. Quand tu supprimes un son ou ton compte, les données sont effacées du site. Des copies peuvent rester quelque temps dans les sauvegardes et les journaux des hébergeurs.</p>
+    <h2>Tes droits</h2>
+    <p>Tu peux supprimer ton compte toi-même : clique sur ton pseudo en haut du site, puis sur « Supprimer mon compte ». Tu peux aussi demander à consulter, corriger ou récupérer tes données, ou t'opposer à leur utilisation. En cas de problème, tu peux saisir la <a href="https://www.cnil.fr">CNIL</a>.</p>
+    <p>Si tu as moins de 15 ans, demande l'accord d'un parent avant de créer un compte.</p>
+  </article>
+</template>
+
 <script src="vendor/supabase.js"></script>
-<script src="app.js"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

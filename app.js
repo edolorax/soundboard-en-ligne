@@ -22,7 +22,7 @@ function el(tag, props = {}, ...kids) {
 const ICONS = {
   up: 'M12 4 4 13h5v7h6v-7h5z', down: 'M12 20 4 11h5V4h6v7h5z',
   star: 'm12 3 2.8 5.8 6.2.9-4.5 4.4 1.1 6.3L12 17.4l-5.6 3 1.1-6.3L3 9.7l6.2-.9z',
-  more: 'M3 6h6l2 3h10v11H3zM12 12v5M9.500 14.500h5',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
 };
 function icon(name, label, onclick, pressed) {
   const b = el('button', { class: 'ico', type: 'button', 'aria-label': label, title: label, onclick, 'aria-pressed': pressed === undefined ? null : String(pressed) });
@@ -110,26 +110,28 @@ function startBuffer(id, buf, from) {
 }
 
 /* ---------- Compte ---------- */
-let me = null, votes = new Map(), favs = new Set(), folders = [], inFolder = new Set();
+let me = null, votes = new Map(), favs = new Set(), folders = [], inFolder = new Set(), admin = false;
 const fkey = (f, s) => f + '/' + s;
 async function loadMe(user) {
-  me = null; votes = new Map(); favs = new Set(); folders = []; inFolder = new Set();
+  me = null; votes = new Map(); favs = new Set(); folders = []; inFolder = new Set(); admin = false;
   if (user) {
-    const [p, v, f, d, c] = (await Promise.all([
+    const [p, v, f, d, c, ad] = (await Promise.all([
       db.from('profiles').select('username').eq('id', user.id).maybeSingle(),
       db.from('votes').select('sound_id,value'),
       db.from('favorites').select('sound_id'),
       db.from('folders').select('id,name,color,image_path').order('created_at'),
       db.from('folder_sounds').select('folder_id,sound_id'),
+      db.from('admins').select('user_id'),
     ])).map(check);
     if (!p) { await db.auth.signOut(); return; }
     me = { id: user.id, username: p.username };
     votes = new Map(v.map(x => [x.sound_id, x.value]));
     favs = new Set(f.map(x => x.sound_id));
-    folders = d;
+    folders = d; admin = ad.length > 0;
     inFolder = new Set(c.map(x => fkey(x.folder_id, x.sound_id)));
   }
   $('#account').textContent = me ? me.username : 'Connexion';
+  $('[data-nav=signalements]').hidden = !admin;
 }
 function needAccount() {
   if (me) return false;
@@ -145,6 +147,7 @@ function openAuth(mode) {
     const on = l.dataset.for.split(' ').includes(mode);
     l.hidden = !on; const i = $('input', l); i.disabled = !on; i.required = on;
   });
+  $('#auth-note').hidden = mode !== 'signup';
   f.password.autocomplete = mode === 'login' ? 'current-password' : 'new-password';
   $$('[data-mode]', f).forEach(b => b.hidden = mode === 'reset' || b.dataset.mode === mode || (b.dataset.mode === 'forgot' && mode === 'signup'));
   $('.error', f).textContent = '';
@@ -234,7 +237,7 @@ function soundCard(s) {
     el('p', { class: 'who' }, s.is_public ? 'par ' + (s.author?.username || '?') : 'Privé'),
     el('div', { class: 'acts' },
       el('div', { class: 'votes' }, ...(s.is_public ? [up, score, down] : [])),
-      el('div', { class: 'votes' }, star, icon('more', me?.id === s.user_id ? 'Ranger ou supprimer' : 'Ranger dans un dossier', () => openMore(s)))));
+      el('div', { class: 'votes' }, star, icon('more', "Plus d'options", () => openMore(s)))));
 }
 const empty = (title, text, label, onclick) => el('div', { class: 'empty' }, el('h2', {}, title), el('p', {}, text), label && el('button', { class: 'btn red', type: 'button', onclick }, label));
 const tabs = (items, cur, pick) => el('div', { class: 'tabs' }, ...items.map(([k, t]) => el('button', { type: 'button', 'aria-pressed': String(k === cur), onclick: () => pick(k) }, t)));
@@ -242,11 +245,14 @@ const tabs = (items, cur, pick) => el('div', { class: 'tabs' }, ...items.map(([k
 let sort = 'top', query = '', tab = 'tout', run = 0;
 async function render() {
   const mine = ++run, [, page, id] = location.hash.split('/');
-  const cur = page === 'liste' || page === 'dossier' ? 'liste' : 'accueil';
+  const text = page && $('#page-' + CSS.escape(page));
+  const cur = page === 'liste' || page === 'dossier' ? 'liste' : page === 'signalements' && admin ? page : text ? 'texte' : 'accueil';
   $$('[data-nav]').forEach(a => a.dataset.nav === cur ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const stale = () => mine !== run;
   try {
-    if (cur === 'accueil') await home(stale);
+    if (text) { main.replaceChildren(text.content.cloneNode(true)); scrollTo(0, 0); }
+    else if (cur === 'signalements') await reportsPage(stale);
+    else if (cur === 'accueil') await home(stale);
     else if (!me) main.replaceChildren(empty('Ta liste à toi', 'Crée un compte pour garder tes sons préférés, ajouter les tiens et les ranger dans des dossiers.', 'Créer un compte', () => openAuth('signup')));
     else if (page === 'dossier') await folderPage(id, stale);
     else await listPage(stale);
@@ -331,7 +337,7 @@ async function folderPage(id, stale) {
         } catch (e) { toast(explain(e)); }
       } }, 'Supprimer le dossier')),
     list.length ? el('div', { class: 'grid' }, ...list.map(soundCard))
-      : empty('Ce dossier est vide', "Sous chaque son, clique sur l'icône de dossier pour le ranger ici.", 'Voir ma liste', () => { location.hash = '#/liste'; }));
+      : empty('Ce dossier est vide', "Sous chaque son, clique sur les trois points pour le ranger ici.", 'Voir ma liste', () => { location.hash = '#/liste'; }));
 }
 
 /* ---------- Ranger / supprimer ---------- */
@@ -356,18 +362,72 @@ function openMore(s) {
     }),
     folders.length ? '' : el('p', {}, "Tu n'as pas encore de dossier."),
     el('button', { class: 'btn red wide', type: 'button', onclick: () => { $('#dlg-more').close(); openFolder(s); } }, 'Nouveau dossier'),
-    me.id === s.user_id ? el('button', { class: 'link danger', type: 'button', onclick: async () => {
-      if (!confirm(`Supprimer « ${s.title} » définitivement ?`)) return;
-      try {
-        check(await db.from('sounds').delete().eq('id', s.id));
-        const kind = s.is_public ? 'public' : 'private';
-        await db.storage.from('sounds-' + kind).remove([s.audio_path]);
-        if (s.image_path) await db.storage.from('images-' + kind).remove([s.image_path]);
-        stop(s.id); $('#dlg-more').close(); toast('Son supprimé.'); render();
-      } catch (e) { toast(explain(e)); }
+    me.id !== s.user_id && s.is_public ? el('button', { class: 'link', type: 'button', onclick: () => { $('#dlg-more').close(); openReport(s); } }, 'Signaler ce son') : '',
+    me.id === s.user_id || (admin && s.is_public) ? el('button', { class: 'link danger', type: 'button', onclick: async () => {
+      if (await removeSound(s)) { $('#dlg-more').close(); render(); }
     } }, 'Supprimer ce son') : '');
   $('#dlg-more').showModal();
 }
+
+async function removeSound(s) {
+  if (!confirm(`Supprimer « ${s.title} » définitivement ?`)) return false;
+  try {
+    const kind = s.is_public ? 'public' : 'private';
+    check(await db.storage.from('sounds-' + kind).remove([s.audio_path]));
+    if (s.image_path) check(await db.storage.from('images-' + kind).remove([s.image_path]));
+    check(await db.from('sounds').delete().eq('id', s.id));
+    stop(s.id); toast('Son supprimé.'); return true;
+  } catch (e) { toast(explain(e)); return false; }
+}
+
+/* ---------- Signalements ---------- */
+const REASONS = { haine: 'Insultes, haine ou harcèlement', choquant: 'Sexuel, violent ou choquant', droits: 'Musique ou image protégée', vie_privee: 'Vie privée de quelqu\'un', autre: 'Autre problème' };
+$('.reasons').append(...Object.entries(REASONS).map(([k, t]) => el('label', {}, el('input', { type: 'radio', name: 'reason', value: k, required: '' }), ' ' + t)));
+let reported = null;
+function openReport(s) { reported = s; $('#report-form').reset(); $('#report-form .error').textContent = ''; $('#dlg-report').showModal(); }
+onSubmit($('#report-form'), async f => {
+  const { error } = await db.from('reports').insert({ sound_id: reported.id, reason: f.elements.reason.value });
+  if (error?.code === '23505') throw oops('Tu as déjà signalé ce son.');
+  if (error) throw error;
+  $('#dlg-report').close(); toast('Merci, ton signalement est envoyé.');
+});
+async function reportsPage(stale) {
+  const rows = check(await db.from('reports').select(`reason,sounds(${COLS})`).order('created_at', { ascending: false }));
+  if (stale()) return;
+  const groups = new Map();
+  for (const r of rows) if (r.sounds) {
+    const g = groups.get(r.sounds.id) || groups.set(r.sounds.id, { s: r.sounds, n: 0, why: new Map() }).get(r.sounds.id);
+    g.n++; g.why.set(r.reason, (g.why.get(r.reason) || 0) + 1);
+  }
+  const list = [...groups.values()].sort((x, y) => y.n - x.n);
+  main.replaceChildren(el('div', { class: 'bar' }, el('h1', {}, 'Signalements')),
+    list.length ? el('div', { class: 'grid' }, ...list.map(({ s, why }) => {
+      const card = soundCard(s);
+      $('.acts', card).replaceWith(
+        el('p', { class: 'why' }, [...why].map(([k, n]) => `${REASONS[k]} (${n})`).join(', ')),
+        el('div', { class: 'mod' },
+          el('button', { class: 'btn red', type: 'button', onclick: async () => { if (await removeSound(s)) render(); } }, 'Supprimer le son'),
+          el('button', { class: 'btn ghost-dark', type: 'button', onclick: async () => {
+            try { check(await db.from('reports').delete().eq('sound_id', s.id)); toast('Signalement classé.'); render(); } catch (e) { toast(explain(e)); }
+          } }, 'Garder le son')));
+      return card;
+    })) : empty('Aucun signalement', 'Les sons signalés par les utilisateurs apparaîtront ici.'));
+}
+
+/* ---------- Suppression du compte ---------- */
+onSubmit($('#delete-form'), async f => {
+  if (f.elements.confirm.value.trim().toLowerCase() !== me.username.toLowerCase()) throw oops('Ce n\'est pas ton pseudo.');
+  for (const name of ['sounds-public', 'sounds-private', 'images-public', 'images-private']) {
+    const bucket = db.storage.from(name);
+    for (let files; (files = check(await bucket.list(me.id, { limit: 100 }))).length;) {
+      if (!check(await bucket.remove(files.map(x => me.id + '/' + x.name))).length) throw new Error('remove');
+    }
+  }
+  check(await db.rpc('delete_my_account'));
+  [...playing.keys()].forEach(stop);
+  await db.auth.signOut({ scope: 'local' });
+  $('#dlg-delete').close(); location.hash = '#/'; toast('Ton compte est supprimé.');
+});
 
 /* ---------- Création ---------- */
 async function squareImage(file) {
@@ -494,11 +554,12 @@ $('#add').addEventListener('click', openSound);
 $('#account').addEventListener('click', () => {
   if (!me) return openAuth('login');
   $('#more-title').textContent = me.username;
-  $('#more-body').replaceChildren(el('button', { class: 'btn red wide', type: 'button', onclick: async () => { $('#dlg-more').close(); await db.auth.signOut({ scope: 'local' }); location.hash = '#/'; toast('Tu es déconnecté.'); } }, 'Me déconnecter'));
+  $('#more-body').replaceChildren(el('button', { class: 'btn red wide', type: 'button', onclick: async () => { $('#dlg-more').close(); await db.auth.signOut({ scope: 'local' }); location.hash = '#/'; toast('Tu es déconnecté.'); } }, 'Me déconnecter'),
+    el('button', { class: 'link danger', type: 'button', onclick: () => { $('#dlg-more').close(); $('#delete-form').reset(); $('#delete-form .error').textContent = ''; $('#dlg-delete').showModal(); } }, 'Supprimer mon compte'));
   $('#dlg-more').showModal();
 });
 if (/error_description=/.test(location.hash)) { toast('Ce lien a expiré ou a déjà servi. Demandes-en un nouveau.'); history.replaceState(null, '', location.pathname); }
-addEventListener('hashchange', render);
+addEventListener('hashchange', () => { $$('dialog[open]').forEach(d => (d.id === 'dlg-auth' && authMode === 'reset') || d.close()); render(); });
 let known;
 db.auth.onAuthStateChange((event, session) => setTimeout(async () => {
   if (event === 'PASSWORD_RECOVERY') openAuth('reset');

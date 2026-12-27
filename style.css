@@ -3,7 +3,7 @@
 :root{--ink:#3a0b06;--red:#d92316;--brick:#8f150d;--orange:#ff7a1a;--yellow:#ffcb2e;--paper:#fff4d9;--gap:clamp(16px,2.2vw,28px)}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-body{margin:0;min-height:100vh;background:var(--yellow);color:var(--ink);font:500 16px/1.45 Figtree,system-ui,sans-serif}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--yellow);color:var(--ink);font:500 16px/1.45 Figtree,system-ui,sans-serif}
 button,input{font:inherit;color:inherit}
 button{cursor:pointer;touch-action:manipulation}
 h1,h2{font-family:Lilita,sans-serif;font-weight:400;line-height:1.05;margin:0;text-wrap:balance}
@@ -27,7 +27,7 @@ nav a[aria-current]{background:var(--brick)}
 .btn:hover{filter:brightness(1.07)}
 .btn:disabled{opacity:.6;cursor:wait}
 
-main{padding:var(--gap);max-width:1500px;margin:auto}
+main{padding:var(--gap);width:100%;max-width:1500px;margin:0 auto;flex:1}
 .bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-bottom:var(--gap)}
 .bar h1{font-size:clamp(28px,4vw,40px);margin-right:auto;overflow-wrap:anywhere}
 .tabs{display:flex;flex-wrap:wrap;gap:4px;background:#ffb01f;border-radius:12px;padding:4px}
@@ -82,14 +82,14 @@ button.pad.playing:active{transform:translateY(9px);box-shadow:0 0 0 var(--edge)
 .more{display:block;margin:36px auto 0}
 
 dialog{border:0;border-radius:20px;background:var(--paper);color:var(--ink);padding:26px;width:min(540px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
-#dlg-auth,#dlg-more{width:min(400px,calc(100vw - 24px))}
+#dlg-auth,#dlg-more,#dlg-report,#dlg-delete{width:min(400px,calc(100vw - 24px))}
 dialog::backdrop{background:#3a0b06b8}
 dialog h2{font-size:28px;margin:0 44px 18px 0;overflow-wrap:anywhere}
 .close{position:absolute;right:16px;top:16px;width:44px;height:44px;border:0;background:none;font-size:30px;line-height:1;border-radius:10px}
 .close:hover{background:#ffdf9a}
 form label{display:block;font-weight:700;margin-bottom:14px}
 form small{display:block;font-weight:500;margin-top:4px}
-input:not([type=radio],[type=range],[type=file],.search){display:block;width:100%;border:2px solid var(--ink);border-radius:10px;background:#fff;padding:10px 12px;margin-top:5px;font-weight:500}
+input:not([type=radio],[type=checkbox],[type=range],[type=file],.search){display:block;width:100%;border:2px solid var(--ink);border-radius:10px;background:#fff;padding:10px 12px;margin-top:5px;font-weight:500}
 input[type=file]{display:block;width:100%;margin-top:5px;font-weight:500;font-size:14px}
 input[type=file]::file-selector-button{font:inherit;font-weight:700;border:0;border-radius:9px;background:var(--orange);color:var(--ink);padding:10px 12px;margin-right:10px;cursor:pointer}
 input[type=range]{display:block;width:100%;accent-color:var(--red);height:32px}
@@ -135,3 +135,16 @@ legend{font-weight:700;padding:0;margin-bottom:8px}
 @media(prefers-reduced-motion:reduce){.pad,#toast{transition:none}}
 .colors .c-creme{box-shadow:0 4px 0 var(--edge),inset 0 0 0 2px var(--edge)}
 @media(max-width:480px){header{column-gap:8px}.logo{font-size:21px}}
+
+footer{display:flex;gap:20px;padding:20px var(--gap)}
+footer a,.text a,.note a{color:inherit;text-underline-offset:3px}
+.note{font-size:14px;margin:0 0 14px}
+.reasons label{font-weight:600;margin:0;padding:8px 0}
+.text{max-width:66ch;background:var(--paper);border-radius:20px;padding:clamp(20px,4vw,40px)}
+.text h1{font-size:36px}
+.text h2{font-size:22px;margin-top:28px}
+.text p,.text ul{margin:10px 0}
+.text li{margin:6px 0}
+.why{font-size:14px;margin:8px 2px}
+.mod{display:grid;gap:8px}
+.mod .btn{padding:8px 10px;width:100%}
