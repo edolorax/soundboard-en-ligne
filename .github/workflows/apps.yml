@@ -2,6 +2,7 @@ name: Apps
 on:
   push:
     branches: [main]
+    tags: ['app-v*']
     paths: ['apps/**', '.github/workflows/apps.yml']
 permissions:
   contents: read
@@ -61,3 +62,16 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: android, path: android.png }
+  # Un tag app-v1.2.3 publie l'installateur Windows qui vient d'être essayé.
+  publier:
+    if: startsWith(github.ref, 'refs/tags/app-v')
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: windows }
+      - run: gh release create "$GITHUB_REF_NAME" "$(find . -name Soundboard-En-Ligne-Windows.exe)" --repo "$GITHUB_REPOSITORY" --title "Soundboard En Ligne ${GITHUB_REF_NAME#app-v}" --notes "App pour Windows 10 et 11."
+        env:
+          GH_TOKEN: ${{ github.token }}
