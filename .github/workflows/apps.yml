@@ -72,6 +72,11 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { name: windows }
-      - run: gh release create "$GITHUB_REF_NAME" "$(find . -name Soundboard-En-Ligne-Windows.exe)" --repo "$GITHUB_REPOSITORY" --title "Soundboard En Ligne ${GITHUB_REF_NAME#app-v}" --notes "App pour Windows 10 et 11."
+      - name: Joindre l'installateur à la version
+        run: |
+          exe="$(find . -name Soundboard-En-Ligne-Windows.exe)"
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Soundboard En Ligne ${GITHUB_REF_NAME#app-v}" --notes "App pour Windows 10 et 11."
+          gh release upload "$GITHUB_REF_NAME" "$exe" --clobber
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
