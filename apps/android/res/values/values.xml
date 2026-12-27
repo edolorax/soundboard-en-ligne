@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Soundboard En Ligne</string>
+    <color name="rouge">#D92316</color>
+    <style name="App" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/rouge</item>
+        <item name="android:statusBarColor">@color/rouge</item>
+        <item name="android:navigationBarColor">@color/rouge</item>
+    </style>
+</resources>

@@ -1,0 +1,10 @@
+node_modules/
+apps/desktop/dist/
+.gradle/
+build/
+local.properties
+*.jks
+*.keystore
+keystore.properties
+/android.png
+/windows.png

@@ -1,0 +1,38 @@
+{
+  "name": "soundboard-en-ligne",
+  "productName": "Soundboard En Ligne",
+  "version": "1.0.0",
+  "description": "Soundboard En Ligne pour ordinateur",
+  "author": "edolorax",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "windows": "electron-builder --win nsis --x64"
+  },
+  "build": {
+    "appId": "io.github.edolorax.soundboard",
+    "files": [
+      "main.js",
+      "offline.html",
+      "icon.png"
+    ],
+    "electronLanguages": [
+      "fr",
+      "en-US"
+    ],
+    "win": {
+      "icon": "icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "artifactName": "Soundboard-En-Ligne-Windows.exe",
+      "language": "1036"
+    },
+    "publish": null
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}
