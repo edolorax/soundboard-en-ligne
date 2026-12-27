@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soundboard En Ligne</title>
+<meta name="description" content="Clique, ça fait du bruit. Écoute, vote et publie des sons de 5 secondes maximum.">
+<meta name="theme-color" content="#d92316">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect y='4' width='32' height='28' rx='7' fill='%238f150d'/%3E%3Crect width='32' height='28' rx='7' fill='%23ff7a1a'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="logo" href="#/">Soundboard <span>En Ligne</span></a>
+  <nav aria-label="Navigation">
+    <a href="#/" data-nav="accueil">Accueil</a>
+    <a href="#/liste" data-nav="liste">Ma liste</a>
+  </nav>
+  <div class="account">
+    <button class="btn yellow" id="add">Ajouter un son</button>
+    <button class="btn ghost" id="account">Connexion</button>
+  </div>
+</header>
+
+<main id="main"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<dialog id="dlg-auth" aria-labelledby="auth-title">
+  <form id="auth-form">
+    <button type="button" class="close" aria-label="Fermer">×</button>
+    <h2 id="auth-title"></h2>
+    <label data-for="signup">Pseudo
+      <input name="username" autocomplete="username" minlength="3" maxlength="20" pattern="[A-Za-z0-9_\-]+" title="Lettres sans accent, chiffres, - et _">
+      <small>3 à 20 caractères : lettres sans accent, chiffres, - et _</small>
+    </label>
+    <label data-for="signup login forgot">E-mail <input name="email" type="email" autocomplete="email"></label>
+    <label data-for="signup login reset"><span id="pw-label">Mot de passe</span> <input name="password" type="password" minlength="8"></label>
+    <p class="error" role="alert"></p>
+    <button class="btn red wide" id="auth-submit"></button>
+    <p class="links">
+      <button type="button" data-mode="signup">Créer un compte</button>
+      <button type="button" data-mode="login">J'ai déjà un compte</button>
+      <button type="button" data-mode="forgot">Mot de passe oublié</button>
+    </p>
+  </form>
+</dialog>
+
+<dialog id="dlg-sound" aria-labelledby="sound-title">
+  <form id="sound-form">
+    <button type="button" class="close" aria-label="Fermer">×</button>
+    <h2 id="sound-title">Ajouter un son</h2>
+    <div class="editor">
+      <div class="preview"></div>
+      <div class="fields">
+        <label>Fichier audio <input name="audio" type="file" accept="audio/*" required></label>
+        <div id="trim" hidden>
+          <label>Début de l'extrait : <output id="trim-out"></output>
+            <input name="start" type="range" min="0" step="0.05" value="0"></label>
+          <small>Ton fichier est trop long : choisis les 5 secondes à garder.</small>
+        </div>
+        <button type="button" class="btn ghost-dark" id="listen" hidden>Écouter l'extrait</button>
+        <label>Texte du bouton <input name="title" maxlength="40" required></label>
+        <label>Image (facultatif) <input name="image" type="file" accept="image/*"></label>
+      </div>
+    </div>
+    <fieldset class="colors"><legend>Couleur</legend></fieldset>
+    <fieldset class="choice"><legend>Qui peut l'entendre ?</legend>
+      <label><input type="radio" name="vis" value="public" checked> Tout le monde</label>
+      <label><input type="radio" name="vis" value="private"> Moi seulement</label>
+    </fieldset>
+    <p class="error" role="alert"></p>
+    <button class="btn red wide">Publier le son</button>
+  </form>
+</dialog>
+
+<dialog id="dlg-folder" aria-labelledby="folder-title">
+  <form id="folder-form">
+    <button type="button" class="close" aria-label="Fermer">×</button>
+    <h2 id="folder-title">Nouveau dossier</h2>
+    <div class="editor">
+      <div class="preview"></div>
+      <div class="fields">
+        <label>Nom du dossier <input name="title" maxlength="40" required></label>
+        <label>Image (facultatif) <input name="image" type="file" accept="image/*"></label>
+      </div>
+    </div>
+    <fieldset class="colors"><legend>Couleur</legend></fieldset>
+    <p class="error" role="alert"></p>
+    <button class="btn red wide">Créer le dossier</button>
+  </form>
+</dialog>
+
+<dialog id="dlg-more" aria-labelledby="more-title">
+  <button type="button" class="close" aria-label="Fermer">×</button>
+  <h2 id="more-title"></h2>
+  <div id="more-body"></div>
+</dialog>
+
+<script src="vendor/supabase.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
