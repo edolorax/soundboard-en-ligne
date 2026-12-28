@@ -646,7 +646,7 @@ let sort = 'top', query = '', tab = 'tout', run = 0;
 async function render() {
   const mine = ++run, [, page, id] = location.hash.split('/');
   const text = page && $('#page-' + CSS.escape(page));
-  const cur = page === 'liste' || page === 'dossier' ? 'liste' : page === 'signalements' && admin ? page : page === 'app' || page === 'sortie' ? page : text ? 'texte' : 'accueil';
+  const cur = page === 'liste' || page === 'dossier' ? 'liste' : page === 'signalements' && admin ? page : ['app', 'sortie', 'premium'].includes(page) ? page : text ? 'texte' : 'accueil';
   $$('[data-nav]').forEach(a => a.dataset.nav === cur ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const stale = () => mine !== run;
   // Ma liste s'affiche seule, sans l'en-tête du site.
@@ -1292,7 +1292,6 @@ $$('dialog').forEach(d => {
 });
 $$('[data-mode]').forEach(b => b.addEventListener('click', () => openAuth(b.dataset.mode)));
 $('#add').addEventListener('click', openSound);
-$('#premium').addEventListener('click', () => toast('Premium arrive bientôt.'));
 $('#account').addEventListener('click', () => {
   if (!me) return openAuth('login');
   $('#more-title').textContent = me.username;
