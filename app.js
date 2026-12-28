@@ -626,12 +626,11 @@ function soundPad(s) {
   pad.append(el('span', { class: 'time' }, fr(s.duration_ms / 1000) + ' s'));
   return pad;
 }
-function soundCard(s) {
-  const pad = soundPad(s);
+// Les flèches de vote d'un son, avec son score au milieu.
+function voteButtons(s, changed) {
   const up = icon('up', 'Pour', () => vote(1), votes.get(s.id) === 1);
   const down = icon('down', 'Contre', () => vote(-1), votes.get(s.id) === -1);
   const score = el('output', { 'aria-label': 'Score' }, String(s.score));
-  const star = icon('star', 'Favori', fav, favs.has(s.id));
   let busy = false;
   async function vote(v) {
     if (needAccount() || busy) return;
@@ -646,9 +645,16 @@ function soundCard(s) {
         : t.insert({ sound_id: s.id, value: now })));
       s.score += now - old;
       now ? votes.set(s.id, now) : votes.delete(s.id);
+      changed?.(now - old);
     } catch (e) { show(old); score.textContent = s.score; toast(explain(e)); }
     busy = false;
   }
+  return [up, score, down];
+}
+function soundCard(s) {
+  const pad = soundPad(s);
+  const star = icon('star', 'Favori', fav, favs.has(s.id));
+  let busy = false;
   async function fav() {
     if (needAccount() || busy) return;
     busy = true;
@@ -664,7 +670,7 @@ function soundCard(s) {
   return el('article', { class: 'card' }, pad,
     el('p', { class: 'who' }, ...(s.is_public ? ['par ', playerLink(s.author)] : ['Privé'])),
     el('div', { class: 'acts' },
-      el('div', { class: 'votes' }, ...(s.is_public ? [up, score, down] : [])),
+      el('div', { class: 'votes' }, ...(s.is_public ? voteButtons(s) : [])),
       el('div', { class: 'votes' }, me?.id !== s.user_id ? friendIcon(s) : '', star, icon('more', "Plus d'options", () => openMore(s, star)))));
 }
 const empty = (title, text, label, onclick) => el('div', { class: 'empty' }, el('h2', {}, title), el('p', {}, text), label && el('button', { class: 'btn red', type: 'button', onclick }, label));
@@ -1083,15 +1089,20 @@ async function podiumPage(stale) {
   $('#boards').replaceChildren(tabs(Object.entries(BOARDS).map(([k, v]) => [k, v.nom]), board, k => { board = k; render(); }));
   $('#flip').textContent = upside ? 'Remettre à l\'endroit' : 'Inverser le podium';
   $('#flip').setAttribute('aria-pressed', upside);
-  $('#board-note').textContent = !upside ? 'Clique sur un pseudo pour voir tous ses sons.'
-    : board === 'sons' ? 'Ils débutent : clique sur leur pseudo et encourage-les avec un vote !' : 'Ils ont besoin de force : clique sur leur pseudo, écoute et vote pour eux !';
+  $('#board-note').textContent = !upside ? 'Écoute leur meilleur son et vote pour lui. Clique sur un pseudo pour voir tous ses sons.'
+    : board === 'sons' ? 'Ils débutent : écoute leur son et encourage-les avec un vote !' : 'Ils ont besoin de force : écoute leur son et vote pour eux !';
   const list = check(await db.rpc('podium', { kind: board, reverse: upside }));
   if (stale()) return;
-  const { unit } = BOARDS[board], score = p => el('b', { class: 'score' }, unit(p[board]));
-  const step = (p, i) => el('li', { class: 'step s' + (i + 1), value: i + 1 }, el('div', { class: 'who-top' }, secretPlay(p), playerLink(p), score(p)), el('div', { class: 'block', 'aria-hidden': 'true' }, String(i + 1)));
-  const row = (p, i) => el('li', { class: 'rank' + (p.id === me?.id ? ' me' : ''), value: i + 1 }, el('span', { class: 'place', 'aria-hidden': 'true' }, String(i + 1)), playerLink(p), score(p), secretPlay(p));
-  box.replaceChildren(...(list.length ? [el('ol', { class: 'steps' }, ...list.slice(0, 3).map(step)), list.length > 3 ? el('ol', { class: 'ranks', start: 4 }, ...list.slice(3).map((p, i) => row(p, i + 3))) : '']
-    : [empty('Le podium est vide', 'Publie le premier son pour monter dessus.')]));
+  const { unit } = BOARDS[board];
+  // Le score du son est celui de son meilleur son : c'est lui que le bouton joue et pour lui qu'on vote.
+  const row = (p, i) => {
+    const total = el('b', { class: 'score' }, unit(p[board]));
+    const arrows = voteButtons({ id: p.sound.id, score: p.best }, d => { p.votes += d; p.best += d; total.textContent = unit(p[board]); });
+    return el('li', { class: 'rank' + (i < 3 ? ' top' + (i + 1) : '') + (p.id === me?.id ? ' me' : ''), value: i + 1 },
+      el('span', { class: 'place', 'aria-hidden': 'true' }, String(i + 1)), el('div', { class: 'name-score' }, playerLink(p), total),
+      secretPlay(p), el('div', { class: 'votes', role: 'group', 'aria-label': 'Voter pour ce son' }, ...arrows));
+  };
+  box.replaceChildren(list.length ? el('ol', {}, ...list.map(row)) : empty('Le podium est vide', 'Publie le premier son pour monter dessus.'));
 }
 async function playerPage(name, stale) {
   let who; try { who = decodeURIComponent(name || ''); } catch { who = ''; }
