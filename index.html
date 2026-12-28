@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="apple-mobile-web-app-title" content="Soundboard">
 <link rel="preload" href="fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
 <header>
@@ -24,6 +24,7 @@
     <a href="#/signalements" data-nav="signalements" hidden>Signalements</a>
   </nav>
   <a class="app-link" href="#/app" data-nav="app">APPLICATION</a>
+  <a class="app-link" href="#/podium" data-nav="podium">PODIUM</a>
   <a class="premium" href="#/premium" data-nav="premium">PREMIUM</a>
 </header>
 
@@ -149,6 +150,13 @@
   <div id="more-body"></div>
 </dialog>
 
+<dialog id="dlg-ask" aria-labelledby="ask-title" aria-describedby="ask-text">
+  <button type="button" class="close" aria-label="Fermer">×</button>
+  <h2 id="ask-title"></h2>
+  <p id="ask-text"></p>
+  <form method="dialog"><button class="btn ghost-dark" id="ask-no" value="non">Non</button><button class="btn red" id="ask-yes" value="oui">Oui</button></form>
+</dialog>
+
 <dialog id="dlg-pick" aria-labelledby="pick-title">
   <button type="button" class="close" aria-label="Fermer">×</button>
   <h2 id="pick-title">Envoyer un son</h2>
@@ -272,7 +280,7 @@
     <h2>Ce qui est enregistré</h2>
     <ul>
       <li>Ton e-mail et ton mot de passe (chiffré, personne ne peut le lire), pour te connecter.</li>
-      <li>Ton pseudo et tes sons publics, avec leur image : ils sont visibles par tout le monde. L'effet de ton pseudo montre aussi ta formule.</li>
+      <li>Ton pseudo et tes sons publics, avec leur image : ils sont visibles par tout le monde. L'effet de ton pseudo montre aussi ta formule. Le podium classe les comptes selon les votes et le nombre de sons publics.</li>
       <li>Tes sons privés, votes, favoris et dossiers, pour faire fonctionner ta liste. Les autres utilisateurs ne les voient pas.</li>
       <li>Tes propositions de titre ou d'image : seul l'auteur du son les voit, avec ton pseudo.</li>
       <li>Tes amis, les personnes que tu bloques et vos messages. Sur le site, seuls toi et ton ami les voyez. Ils ne sont pas chiffrés de bout en bout : n'y mets pas de mot de passe ni d'information sensible.</li>
@@ -293,6 +301,6 @@
 </template>
 
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=18"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>

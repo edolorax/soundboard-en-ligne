@@ -26,6 +26,7 @@ function el(tag, props = {}, ...kids) {
 const ICONS = {
   up: 'M12 4 4 13h5v7h6v-7h5z', down: 'M12 20 4 11h5V4h6v7h5z',
   star: 'm12 3 2.8 5.8 6.2.9-4.5 4.4 1.1 6.3L12 17.4l-5.6 3 1.1-6.3L3 9.7l6.2-.9z',
+  friend: 'M10 11a3.6 3.6 0 1 0 0-7.2 3.6 3.6 0 0 0 0 7.2zM3 20c0-4 3-6.3 7-6.3s7 2.3 7 6.3M19.5 6.5v6M16.5 9.5h6',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
 };
 function icon(name, label, onclick, pressed) {
@@ -661,10 +662,10 @@ function soundCard(s) {
     busy = false;
   }
   return el('article', { class: 'card' }, pad,
-    el('p', { class: 'who' }, ...(s.is_public ? ['par ', nick(s.author)] : ['Privé'])),
+    el('p', { class: 'who' }, ...(s.is_public ? ['par ', playerLink(s.author)] : ['Privé'])),
     el('div', { class: 'acts' },
       el('div', { class: 'votes' }, ...(s.is_public ? [up, score, down] : [])),
-      el('div', { class: 'votes' }, star, icon('more', "Plus d'options", () => openMore(s, star)))));
+      el('div', { class: 'votes' }, me?.id !== s.user_id ? friendIcon(s) : '', star, icon('more', "Plus d'options", () => openMore(s, star)))));
 }
 const empty = (title, text, label, onclick) => el('div', { class: 'empty' }, el('h2', {}, title), el('p', {}, text), label && el('button', { class: 'btn red', type: 'button', onclick }, label));
 const tabs = (items, cur, pick) => el('div', { class: 'tabs' }, ...items.map(([k, t]) => el('button', { type: 'button', 'aria-pressed': String(k === cur), onclick: () => pick(k) }, t)));
@@ -673,10 +674,10 @@ let sort = 'top', query = '', tab = 'tout', run = 0;
 async function render() {
   const mine = ++run, [, page, id] = location.hash.split('/');
   const text = page && $('#page-' + CSS.escape(page));
-  const cur = page === 'liste' || page === 'dossier' ? 'liste' : page === 'signalements' && admin ? page : ['app', 'sortie', 'premium', 'amis'].includes(page) ? page : text ? 'texte' : 'accueil';
+  const cur = page === 'liste' || page === 'dossier' ? 'liste' : page === 'signalements' && admin ? page : ['app', 'sortie', 'premium', 'amis', 'podium', 'joueur'].includes(page) ? page : text ? 'texte' : 'accueil';
   $$('[data-nav]').forEach(a => a.dataset.nav === cur ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const stale = () => mine !== run;
-  $('#add').hidden = cur !== 'accueil';
+  $('#add').hidden = cur !== 'accueil' && cur !== 'joueur';
   if (cur !== 'amis') chatWith = null;
   // Ma liste s'affiche seule, sans l'en-tête du site.
   document.body.classList.toggle('solo', cur === 'liste' && !!me);
@@ -685,6 +686,8 @@ async function render() {
     else if (cur === 'sortie') { outputPage(); if (window.SoundboardDesktop && !mic.cables.length) listAudio().then(() => mic.cables.length && refreshOutput()).catch(() => {}); }
     else if (cur === 'signalements') await reportsPage(stale);
     else if (cur === 'accueil') await home(stale);
+    else if (cur === 'podium') await podiumPage(stale);
+    else if (cur === 'joueur') await playerPage(id, stale);
     else if (cur === 'amis') {
       if (me) await friendsPage(id, stale);
       else main.replaceChildren(empty('Retrouve tes amis', 'Crée un compte pour ajouter tes amis, leur écrire et leur envoyer des sons.', 'Créer un compte', () => openAuth('signup')));
@@ -801,7 +804,7 @@ async function folderPage(id, stale) {
       : empty('Ce dossier est vide', "Sous chaque son, clique sur les trois points pour le ranger ici.", 'Voir ma liste', () => { location.hash = '#/liste'; }),
     el('div', { class: 'under' }, el('button', { class: 'link', type: 'button', onclick: () => openFolder(f) }, 'Modifier le dossier'),
       el('button', { class: 'link', type: 'button', onclick: async () => {
-        if (!confirm(`Supprimer le dossier « ${f.name} » ? Les sons qu'il contient ne seront pas supprimés.`)) return;
+        if (!await confirmBox('Supprimer ce dossier ?', `« ${f.name} » sera supprimé, mais pas les sons qu'il contient.`, 'Oui, supprimer')) return;
         try {
           check(await db.from('folders').delete().eq('id', id));
           if (f.image_path) await db.storage.from('images-private').remove([f.image_path]);
@@ -818,6 +821,7 @@ function openMore(s, star) {
     el('button', { class: 'btn yellow wide edit on-tel', type: 'button', onclick: () => { $('#dlg-more').close(); star.click(); } }, favs.has(s.id) ? 'Retirer des favoris' : 'Mettre en favori'),
     el('button', { class: 'btn yellow wide edit', type: 'button', onclick: () => downloadSound(s) }, 'Télécharger le son'),
     me && s.is_public ? el('button', { class: 'btn yellow wide edit', type: 'button', onclick: () => sendToFriend(s) }, 'Envoyer à un ami') : '',
+    me?.id !== s.user_id ? el('button', { class: 'btn yellow wide edit on-tel', type: 'button', onclick: () => { $('#dlg-more').close(); askFriend({ id: s.user_id, ...s.author }); } }, friendState(s.user_id)) : '',
     me?.id === s.user_id ? el('button', { class: 'btn yellow wide edit', type: 'button', onclick: () => { $('#dlg-more').close(); editSound(s); } }, 'Modifier ce son') : '',
     ...folders.map(f => {
       const state = el('span'), row = el('button', { class: 'row', type: 'button', onclick: async () => {
@@ -844,7 +848,7 @@ function openMore(s, star) {
 }
 
 async function removeSound(s) {
-  if (!confirm(`Supprimer « ${s.title} » définitivement ?`)) return false;
+  if (!await confirmBox('Supprimer ce son ?', `« ${s.title} » sera supprimé définitivement.`, 'Oui, supprimer')) return false;
   try {
     const kind = s.is_public ? 'public' : 'private';
     check(await db.storage.from('sounds-' + kind).remove([s.audio_path]));
@@ -880,6 +884,7 @@ async function loadFriends() {
 }
 function showUnread() {
   $('[data-nav=amis]').classList.toggle('live', unread.size > 0 || friends.some(f => !f.accepted && !f.asked));
+  paintFriendButtons();
 }
 async function onMessage({ sender, receiver }) {
   if (!me) return;
@@ -934,7 +939,7 @@ function paintFriends() {
     ok.length || got.length || sent.length ? '' : el('p', {}, "Tu n'as pas encore d'ami. Entre le pseudo de quelqu'un pour lui envoyer une demande."));
 }
 async function block(f) {
-  if (!confirm(`Bloquer ${f.username} ? Vos messages seront effacés, et cette personne ne pourra plus te demander en ami.`)) return;
+  if (!await confirmBox(`Bloquer ${f.username} ?`, 'Vos messages seront effacés, et cette personne ne pourra plus te demander en ami.', 'Oui, bloquer')) return;
   check(await db.rpc('block_user', { other: f.id }));
   if (chatWith === f.id) location.hash = '#/amis';
 }
@@ -959,7 +964,7 @@ function openChat(f) {
     form.busy = false;
   });
   box.replaceChildren(
-    el('div', { class: 'chat-top' }, el('a', { class: 'btn ghost-dark back', href: '#/amis' }, 'Retour'), nick(f), icon('more', "Plus d'options", () => friendMenu(f))),
+    el('div', { class: 'chat-top' }, el('a', { class: 'btn ghost-dark back', href: '#/amis' }, 'Retour'), playerLink(f), icon('more', "Plus d'options", () => friendMenu(f))),
     el('div', { id: 'chat', role: 'log', tabindex: 0, 'aria-label': 'Messages avec ' + f.username }), form);
   loadChat().catch(e => toast(explain(e)));
 }
@@ -968,7 +973,7 @@ function friendMenu(f) {
   $('#more-title').textContent = f.username;
   $('#more-body').replaceChildren(
     el('button', { class: 'btn red wide', type: 'button', onclick: close(async () => {
-      if (!confirm(`Retirer ${f.username} de tes amis ? Vos messages seront effacés pour vous deux.`)) return;
+      if (!await confirmBox(`Retirer ${f.username} de tes amis ?`, 'Vos messages seront effacés pour vous deux.', 'Oui, retirer')) return;
       await dropFriend(f.id); location.hash = '#/amis';
     }) }, 'Retirer de mes amis'),
     el('button', { class: 'link danger', type: 'button', onclick: close(() => block(f)) }, 'Bloquer cette personne'));
@@ -1053,6 +1058,91 @@ async function sendToFriend(s) {
   }) : [el('p', {}, "Tu n'as pas encore d'ami."), el('button', { class: 'btn red wide', type: 'button', onclick: () => { $('#dlg-more').close(); location.hash = '#/amis'; } }, 'Ajouter un ami')]));
 }
 
+/* ---------- Podium et joueurs ---------- */
+const playerLink = a => a?.username ? el('a', { class: 'player', href: '#/joueur/' + encodeURIComponent(a.username), title: `Voir les sons de ${a.username}` }, nick(a)) : nick(a);
+const BOARDS = {
+  votes: { nom: 'Total des votes', unit: n => plural(n, 'vote') },
+  best: { nom: 'Meilleur son', unit: n => plural(n, 'vote') },
+  sons: { nom: 'Sons publiés', unit: n => plural(n, 'son') },
+};
+const plural = (n, word) => n.toLocaleString('fr-FR') + ' ' + word + (Math.abs(n) > 1 ? 's' : '');
+let board = 'votes', upside = false;
+// Joue le son le mieux voté sans dire lequel.
+function secretPlay(p) {
+  const b = pressable(el('button', { class: 'pad disc', type: 'button', 'data-id': p.sound.id, 'aria-label': `Écouter le meilleur son de ${p.username}`, title: 'Surprise !' }), p.sound);
+  b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6L19 12z"/></svg>';
+  if (playing.has(p.sound.id)) b.classList.add('playing');
+  return b;
+}
+async function podiumPage(stale) {
+  let box = $('#podium');
+  if (!box) {
+    box = el('div', { id: 'podium' });
+    main.replaceChildren(el('h1', { class: 'page-title' }, 'Podium'), el('div', { class: 'board-bar' }, el('span', { id: 'boards' }), el('button', { class: 'btn ghost-dark', id: 'flip', type: 'button', onclick: () => { upside = !upside; render(); } })), el('p', { id: 'board-note' }), box);
+  }
+  $('#boards').replaceChildren(tabs(Object.entries(BOARDS).map(([k, v]) => [k, v.nom]), board, k => { board = k; render(); }));
+  $('#flip').textContent = upside ? 'Remettre à l\'endroit' : 'Inverser le podium';
+  $('#flip').setAttribute('aria-pressed', upside);
+  $('#board-note').textContent = !upside ? 'Clique sur un pseudo pour voir tous ses sons.'
+    : board === 'sons' ? 'Ils débutent : clique sur leur pseudo et encourage-les avec un vote !' : 'Ils ont besoin de force : clique sur leur pseudo, écoute et vote pour eux !';
+  const list = check(await db.rpc('podium', { kind: board, reverse: upside }));
+  if (stale()) return;
+  const { unit } = BOARDS[board], score = p => el('b', { class: 'score' }, unit(p[board]));
+  const step = (p, i) => el('li', { class: 'step s' + (i + 1), value: i + 1 }, el('div', { class: 'who-top' }, secretPlay(p), playerLink(p), score(p)), el('div', { class: 'block', 'aria-hidden': 'true' }, String(i + 1)));
+  const row = (p, i) => el('li', { class: 'rank' + (p.id === me?.id ? ' me' : ''), value: i + 1 }, el('span', { class: 'place', 'aria-hidden': 'true' }, String(i + 1)), playerLink(p), score(p), secretPlay(p));
+  box.replaceChildren(...(list.length ? [el('ol', { class: 'steps' }, ...list.slice(0, 3).map(step)), list.length > 3 ? el('ol', { class: 'ranks', start: 4 }, ...list.slice(3).map((p, i) => row(p, i + 3))) : '']
+    : [empty('Le podium est vide', 'Publie le premier son pour monter dessus.')]));
+}
+async function playerPage(name, stale) {
+  let who; try { who = decodeURIComponent(name || ''); } catch { who = ''; }
+  const p = /^[\w-]{3,20}$/.test(who) && check(await db.from('profiles').select('id,username,plan').ilike('username', who.replace(/_/g, '\\_')).maybeSingle());
+  if (stale()) return;
+  if (!p) { main.replaceChildren(empty('Joueur introuvable', 'Ce compte n\'existe pas ou a été supprimé.', 'Voir le podium', () => { location.hash = '#/podium'; })); return; }
+  const list = await every(() => db.from('sounds').select(COLS).eq('user_id', p.id).eq('is_public', true).order('score', { ascending: false }).order('created_at', { ascending: false }).order('id'));
+  if (stale()) return;
+  const add = me?.id === p.id ? '' : el('button', { class: 'btn red', type: 'button', 'data-friend': p.id, onclick: () => askFriend(p) }, el('span', {}, 'Ajouter en ami'));
+  main.replaceChildren(el('div', { class: 'player-top' }, el('h1', {}, nick(p)), el('p', {}, plural(list.length, 'son') + ' · ' + plural(list.reduce((n, s) => n + s.score, 0), 'vote')), add),
+    list.length ? el('div', { class: 'grid' }, ...list.map(soundCard)) : empty('Aucun son public', `${p.username} n'a encore rien publié.`));
+  paintFriendButtons();
+}
+
+/* Bouton « ajouter en ami », sous chaque son et sur la page d'un joueur */
+const friendState = id => { const f = friends.find(x => x.id === id); return !f ? 'Ajouter en ami' : f.accepted ? 'Lui écrire' : f.asked ? 'Demande envoyée' : 'Répondre à sa demande'; };
+function paintFriendButtons() {
+  $$('[data-friend]').forEach(b => {
+    const text = friendState(b.dataset.friend), known = text === 'Lui écrire' || text === 'Demande envoyée';
+    if (b.classList.contains('ico')) { b.setAttribute('aria-pressed', known); b.setAttribute('aria-label', text); b.title = text; }
+    else b.firstChild.textContent = text;
+  });
+}
+function friendIcon(s) {
+  const b = icon('friend', friendState(s.user_id), () => askFriend({ id: s.user_id, ...s.author }), ['Lui écrire', 'Demande envoyée'].includes(friendState(s.user_id)));
+  b.dataset.friend = s.user_id; b.title = friendState(s.user_id);
+  return b;
+}
+async function askFriend(p) {
+  if (needAccount()) return;
+  const f = friends.find(x => x.id === p.id);
+  if (f?.accepted) { location.hash = '#/amis/' + p.id; return; }
+  if (f?.asked) { toast(`Ta demande attend la réponse de ${p.username}.`); return; }
+  if (!await confirmBox(f ? 'Accepter sa demande ?' : 'Envoyer une demande d\'ami ?', f ? [nick(p), ' veut devenir ton ami. Vous pourrez vous écrire et vous envoyer des sons.'] : ['Si ', nick(p), ' accepte, vous pourrez vous écrire et vous envoyer des sons.'], f ? 'Oui, accepter' : 'Oui, envoyer')) return;
+  try {
+    const r = check(await db.rpc('ask_friend', { name: p.username }));
+    await loadFriends();
+    toast(r === 'ami' ? `${p.username} et toi êtes maintenant amis.` : `Demande envoyée à ${p.username}.`);
+  } catch (e) { toast(explain(e)); }
+}
+function confirmBox(title, text, yes, no = 'Non') {
+  const d = $('#dlg-ask');
+  $('#ask-title').textContent = title;
+  $('#ask-text').replaceChildren(...[].concat(text));
+  $('#ask-yes').textContent = yes; $('#ask-no').textContent = no;
+  return new Promise(done => {
+    d.returnValue = ''; d.addEventListener('close', () => done(d.returnValue === 'oui'), { once: true });
+    d.showModal(); $('#ask-no').focus();
+  });
+}
+
 /* ---------- Propositions ----------
    N'importe qui peut proposer un titre, une image ou une couleur ; l'auteur du son décide. */
 let suggestFor = null, suggestOld = null;
@@ -1110,7 +1200,7 @@ async function suggestionsPage(stale) {
         try { await run(g); toast(msg); render(); } catch (e) { toast(explain(e)); }
         busy = false;
       };
-      return el('article', { class: 'panel' }, el('p', {}, el('b', {}, nick(g.author)), ' propose :'),
+      return el('article', { class: 'panel' }, el('p', {}, el('b', {}, playerLink(g.author)), ' propose :'),
         el('div', { class: 'duo' }, face('Maintenant', { color: s.color, text: s.title, img: now, layout: s.layout }), face('Proposition', { color: g.color, text: g.title, img, layout: g.layout })),
         el('div', { class: 'mod' }, el('button', { class: 'btn red', type: 'button', onclick: act(acceptSuggestion, 'Ton son est mis à jour.') }, 'Accepter'),
           el('button', { class: 'btn ghost-dark', type: 'button', onclick: act(dropSuggestion, 'Proposition refusée.') }, 'Refuser')));
