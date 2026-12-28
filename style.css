@@ -51,7 +51,7 @@ button.pad.playing:active{transform:translateY(9px);box-shadow:0 0 0 var(--edge)
 .face b{position:absolute;width:max-content;max-width:92cqw;padding:.2em .4em;font:400 12cqw/1.08 Lilita,sans-serif;overflow-wrap:anywhere}
 .face b.band{background:var(--face);border-radius:.4em}
 .pad i{position:absolute;left:0;top:0;height:10px;width:100%;background:var(--text);transform:scaleX(0);transform-origin:left}
-.pad.playing i{animation:run var(--dur) linear forwards}
+.pad.playing i{animation:run var(--dur) linear var(--late,0s) forwards}
 .pad.loading{cursor:progress}
 @keyframes run{to{transform:scaleX(1)}}
 .c-rouge{--face:#d92316;--edge:#8f150d;--text:#fff}
@@ -122,10 +122,8 @@ legend{font-weight:700;padding:0;margin-bottom:8px}
   .logo span{display:block}
 }
 @media(max-width:480px){
-  .grid{grid-template-columns:1fr 1fr;gap:24px 16px}
   .account{gap:6px}.account .btn{padding:10px 11px;font-size:14px}
   .account #account{max-width:104px;overflow:hidden;text-overflow:ellipsis}
-  .pad b{font-size:23px}
   .editor{grid-template-columns:1fr}.editor .preview{width:240px;margin:0 auto}
   .search{width:100%}
 }
@@ -190,7 +188,7 @@ input[type=checkbox]{accent-color:var(--red);width:18px;height:18px;vertical-ali
 summary{cursor:pointer;font-weight:700;padding:14px 0 4px}
 @media(max-width:480px){nav a{padding:9px 6px}}
 
-nav a.live::after{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--yellow);margin-left:7px}
+nav a.live::after,.picks .live::after{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--yellow);margin-left:7px}
 .outs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:var(--gap);align-items:start}
 .panel{background:var(--paper);border-radius:20px;padding:24px;min-width:0}
 .panel h2{font-size:26px;margin-bottom:8px}
@@ -218,3 +216,50 @@ nav a.live::after{content:"";display:inline-block;width:10px;height:10px;border-
 #suggest-old .link{padding:0}
 #version{margin-left:auto}
 .duo .who{margin:18px 2px 0;font-weight:700}
+
+/* Ma liste : page seule, sans l'en-tête */
+.solo header,.solo footer{display:none}
+.solo main{padding-top:clamp(20px,4vw,44px);padding-bottom:60px}
+.solo .grid{gap:clamp(30px,4vw,52px) clamp(14px,3vw,40px)}
+.solo .grid + .grid{margin-top:clamp(40px,6vw,72px)}
+.solo .card .votes:first-child{display:none}
+.solo .acts{justify-content:center}
+.solo .who{text-align:center}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:18px 28px;margin-bottom:clamp(28px,4vw,52px)}
+.top h1{font-size:clamp(28px,4vw,40px);overflow-wrap:anywhere;min-width:0}
+.picks{display:flex;gap:14px;margin-left:auto}
+.picks button{border:0;border-radius:14px;background:var(--paper);font:400 20px/1 Lilita,sans-serif;padding:16px 24px;box-shadow:0 5px 0 #dba24a}
+.picks button[aria-pressed=true]{background:var(--ink);color:var(--yellow);box-shadow:none;transform:translateY(5px)}
+.picks .live::after{background:var(--red)}
+.plus{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;width:100%;aspect-ratio:1;align-self:start;border:3px dashed var(--ink);border-radius:20px;background:none;font-weight:700;padding:8px;line-height:1.15}
+.plus b{font:400 44px/.8 Lilita,sans-serif}
+.plus:hover{background:#ffdc6e}
+.plus.folder{margin-top:14px}
+.sub{font-size:clamp(26px,4vw,36px);margin-bottom:var(--gap)}
+.under{display:flex;flex-wrap:wrap;gap:6px 24px;margin-top:56px}
+.on-tel{display:none}
+
+/* Téléphone : trois touches par ligne, partout */
+@media(max-width:600px){
+  .grid,.solo .grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:20px 12px}
+  .solo .grid{gap:28px 16px}
+  .grid.large{grid-template-columns:1fr 1fr}
+  .grid .pad{border-radius:15px;box-shadow:0 6px 0 var(--edge)}
+  .grid button.pad:active,.grid .pad.playing{transform:translateY(4px);box-shadow:0 2px 0 var(--edge)}
+  .grid .pad i{height:6px}
+  .grid .pad.folder,.plus.folder{margin-top:10px}
+  .grid .pad.folder{border-top-left-radius:3px}
+  .grid .pad.folder::before{top:-9px;height:12px}
+  .plus{border-radius:15px;font-size:13px;border-width:2px}
+  .plus b{font-size:32px}
+  .who{font-size:12px;margin:11px 0 0}
+  .on-tel{display:block}
+  .ico{width:27px;height:38px}
+  .ico svg{width:20px;height:20px}
+  .votes output{min-width:18px;font-size:13px}
+  body:not(.solo) .card .ico[aria-label=Favori]{display:none}
+  .solo .ico{width:42px}
+  .top{gap:16px}
+  .picks{width:100%;margin:0;gap:12px}
+  .picks button{flex:1;padding:16px 6px;font-size:18px}
+}

@@ -95,7 +95,7 @@ function load(s) {
 }
 const padsOf = id => $$(`.pad[data-id="${id}"]`);
 function stop(id) {
-  for (const src of playing.get(id) || []) { src.onended = null; src.stop(); }
+  for (const src of playing.get(id) || []) { src.onended = null; src.stop(); src.before?.stop(); }
   playing.delete(id);
   padsOf(id).forEach(p => p.classList.remove('playing', 'looping'));
 }
@@ -109,7 +109,7 @@ async function play(s, loop = false) {
   try {
     const buf = await load(s);
     if (asked.get(s.id) !== turn) return;
-    startBuffer(s.id, loop ? snip(buf) : buf, 0, loop);
+    startBuffer(s.id, buf, 0, loop);
   } catch { toast("Ce son n'a pas pu être chargé."); }
   finally { padsOf(s.id).forEach(p => p.classList.remove('loading')); }
 }
@@ -127,7 +127,25 @@ function snip(buf) {
   snips.set(buf, b);
   return b;
 }
-function unloop(id) { asked.set(id, (asked.get(id) || 0) + 1); stop(id); }
+// Relâché : la répétition en cours se termine, puis le son continue jusqu'à sa fin.
+function finish(s) {
+  const srcs = playing.get(s.id);
+  if (!srcs) return play(s); // encore en chargement : on joue le son normalement
+  if (!srcs[0].loop) return;
+  let wait = 0;
+  const { full } = srcs[0], rest = Math.min(MAX, full.duration) - LOOP;
+  playing.set(s.id, srcs.map((old, i) => {
+    const c = old.context, d = old.buffer.duration, at = old.t0 + Math.max(1, Math.ceil((c.currentTime + .01 - old.t0) / d)) * d;
+    old.onended = null; old.stop(at);
+    if (!i) wait = at - c.currentTime;
+    const src = c.createBufferSource();
+    src.buffer = full; src.connect(old.dest); src.before = old;
+    if (!i) src.onended = () => stop(s.id);
+    src.start(at, Math.min(LOOP, full.duration), Math.max(0, rest));
+    return src;
+  }));
+  animate(s.id, Math.min(MAX, full.duration), false, wait - LOOP);
+}
 function startBuffer(id, buf, from, loop = false) {
   stop(id);
   const outs = [], toMic = mic.on && id !== 'preview';
@@ -135,19 +153,20 @@ function startBuffer(id, buf, from, loop = false) {
   if (toMic) outs.push([mic.ctx, mic.sounds]);
   playing.set(id, outs.map(([c, dest], i) => {
     const src = c.createBufferSource();
-    src.buffer = buf; src.connect(dest);
+    src.buffer = loop ? snip(buf) : buf; src.connect(dest);
+    Object.assign(src, { full: buf, dest, t0: c.currentTime + .01 });
     if (!i) src.onended = () => stop(id);
     src.loop = loop;
-    loop ? src.start() : src.start(0, from, MAX);
+    loop ? src.start(src.t0) : src.start(0, from, MAX);
     return src;
   }));
   animate(id, Math.min(MAX, buf.duration - from), loop);
 }
-function animate(id, seconds, loop = false) {
+function animate(id, seconds, loop = false, delay = 0) {
   padsOf(id).forEach(p => {
     p.classList.remove('playing', 'looping');
     void p.offsetWidth; // relance l'animation depuis le début
-    p.style.setProperty('--dur', seconds + 's');
+    p.style.setProperty('--dur', seconds + 's'); p.style.setProperty('--late', delay + 's');
     p.classList.add('playing'); p.classList.toggle('looping', loop);
   });
 }
@@ -261,7 +280,7 @@ async function connectLine() {
     .on('broadcast', { event: 'hold' }, ({ payload }) => {
       if (payload.from === DEVICE || !player || !payload.to?.includes(DEVICE)) return;
       const id = payload.sound.id, old = remoteHolds.get(id);
-      const end = () => { clearTimeout(remoteHolds.get(id)); remoteHolds.delete(id); unloop(id); };
+      const end = () => { clearTimeout(remoteHolds.get(id)); remoteHolds.delete(id); finish(payload.sound); };
       if (!payload.down) { if (old) end(); return; }
       if (!old) play(payload.sound, true);
       // Si l'autre appareil disparaît pendant l'appui, la boucle s'arrête seule.
@@ -294,17 +313,25 @@ function launch(s) {
   const { here, ready, send } = targets();
   if (here) play(s);
   send('play', s);
-  if (ready && !here) { stop(s.id); animate(s.id, s.duration_ms / 1000); setTimeout(() => playing.has(s.id) || padsOf(s.id).forEach(p => p.classList.remove('playing')), s.duration_ms); }
+  if (ready && !here) mimic(s, 0);
+}
+// Le son joue ailleurs : on montre quand même sa progression ici.
+const mimics = new Map();
+function mimic(s, from) {
+  const secs = s.duration_ms / 1000;
+  stop(s.id); clearTimeout(mimics.get(s.id));
+  animate(s.id, secs, false, -from);
+  mimics.set(s.id, setTimeout(() => playing.has(s.id) || padsOf(s.id).forEach(p => p.classList.remove('playing')), Math.max(0, secs - from) * 1000));
 }
 // Appui long : boucle jusqu'au relâchement. Renvoie de quoi l'arrêter.
 function hold(s) {
   audio();
   const { here, ready, send } = targets();
   if (here) play(s, true);
-  else if (ready) { stop(s.id); animate(s.id, LOOP, true); }
+  else if (ready) { stop(s.id); clearTimeout(mimics.get(s.id)); animate(s.id, LOOP, true); }
   send('hold', s, { down: true });
   const beat = ready && setInterval(() => send('hold', s, { down: true }), 1000);
-  return () => { clearInterval(beat); send('hold', s, { down: false }); unloop(s.id); };
+  return () => { clearInterval(beat); send('hold', s, { down: false }); if (here) finish(s); else if (ready) mimic(s, LOOP); };
 }
 const HOLD = 250, presses = new Map();
 function endPress(id) { const p = presses.get(id); if (p) { presses.delete(id); p(); } }
@@ -606,7 +633,7 @@ function soundCard(s) {
     el('p', { class: 'who' }, s.is_public ? 'par ' + (s.author?.username || '?') : 'Privé'),
     el('div', { class: 'acts' },
       el('div', { class: 'votes' }, ...(s.is_public ? [up, score, down] : [])),
-      el('div', { class: 'votes' }, star, icon('more', "Plus d'options", () => openMore(s)))));
+      el('div', { class: 'votes' }, star, icon('more', "Plus d'options", () => openMore(s, star)))));
 }
 const empty = (title, text, label, onclick) => el('div', { class: 'empty' }, el('h2', {}, title), el('p', {}, text), label && el('button', { class: 'btn red', type: 'button', onclick }, label));
 const tabs = (items, cur, pick) => el('div', { class: 'tabs' }, ...items.map(([k, t]) => el('button', { type: 'button', 'aria-pressed': String(k === cur), onclick: () => pick(k) }, t)));
@@ -618,6 +645,8 @@ async function render() {
   const cur = page === 'liste' || page === 'dossier' ? 'liste' : page === 'signalements' && admin ? page : page === 'app' || page === 'sortie' ? page : text ? 'texte' : 'accueil';
   $$('[data-nav]').forEach(a => a.dataset.nav === cur ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const stale = () => mine !== run;
+  // Ma liste s'affiche seule, sans l'en-tête du site.
+  document.body.classList.toggle('solo', cur === 'liste' && !!me);
   try {
     if (text) { main.replaceChildren(text.content.cloneNode(true)); scrollTo(0, 0); }
     else if (cur === 'sortie') { outputPage(); if (window.SoundboardDesktop && !mic.cables.length) listAudio().then(() => mic.cables.length && refreshOutput()).catch(() => {}); }
@@ -670,7 +699,16 @@ async function home(stale) {
     main.append(b);
   }
 }
-const listTabs = () => tabs([['tout', 'Tout'], ['favoris', 'Favoris'], ['miens', 'Mes sons'], ['propositions', pending ? `Propositions (${pending})` : 'Propositions']], tab, k => { tab = k; render(); });
+const go = k => () => { tab = tab === k ? 'tout' : k; scrollTo(0, 0); render(); };
+function listTop() {
+  const mine = tab === 'miens' || tab === 'propositions';
+  return el('div', { class: 'top' },
+    el('button', { class: 'btn ghost-dark', type: 'button', onclick: () => { tab = 'tout'; location.hash = '#/'; } }, 'Quitter ma liste'),
+    el('div', { class: 'picks' },
+      el('button', { type: 'button', class: pending ? 'live' : '', 'aria-pressed': String(mine), onclick: go(tab === 'propositions' ? 'propositions' : 'miens') }, 'Mes créations'),
+      el('button', { type: 'button', 'aria-pressed': String(tab === 'favoris'), onclick: go('favoris') }, 'Mes favoris')));
+}
+const plusPad = (text, onclick, cls = '') => el('button', { class: 'plus ' + cls, type: 'button', onclick }, el('b', { 'aria-hidden': 'true' }, '+'), text);
 async function listPage(stale) {
   if (tab === 'propositions') return suggestionsPage(stale);
   const [own, fav] = (await Promise.all([
@@ -682,15 +720,13 @@ async function listPage(stale) {
   await Promise.all([signImages(all), signImages(folders)]);
   if (stale()) return;
   const shown = { tout: all, favoris: favSounds, miens: own }[tab];
-  main.replaceChildren(
-    el('div', { class: 'bar' }, el('h1', {}, 'Ma liste'),
-      listTabs(),
-      el('button', { class: 'btn red', type: 'button', onclick: () => openFolder() }, 'Nouveau dossier')),
-    tab === 'tout' && folders.length ? el('div', { class: 'grid' }, ...folders.map(f =>
-      fillPad(el('button', { class: 'pad folder', type: 'button', onclick: () => { location.hash = '#/dossier/' + f.id; } }), { color: f.color, text: f.name, img: imageOf(f), layout: f.layout }))) : '',
-    shown.length ? el('div', { class: 'grid' }, ...shown.map(soundCard))
-      : tab === 'favoris' ? empty('Pas encore de favori', "Clique sur l'étoile d'un son pour le retrouver ici.", 'Voir les sons', () => { location.hash = '#/'; })
-      : empty('Rien ici pour le moment', "Ajoute un son à toi, ou mets en favori ceux de l'accueil.", 'Ajouter un son', openSound));
+  const sounds = shown.map(soundCard);
+  main.replaceChildren(listTop(),
+    tab === 'miens' && pending ? el('button', { class: 'btn red', style: 'margin-bottom:var(--gap)', type: 'button', onclick: go('propositions') }, pending > 1 ? `Voir les ${pending} propositions reçues` : 'Voir la proposition reçue') : '',
+    tab === 'tout' ? el('div', { class: 'grid' }, ...folders.map(f =>
+      fillPad(el('button', { class: 'pad folder', type: 'button', onclick: () => { location.hash = '#/dossier/' + f.id; } }), { color: f.color, text: f.name, img: imageOf(f), layout: f.layout })), plusPad('Nouveau dossier', () => openFolder(), 'folder')) : '',
+    tab === 'favoris' && !shown.length ? empty('Pas encore de favori', "Mets un son en favori pour le retrouver ici.", 'Voir les sons', () => { location.hash = '#/'; })
+      : el('div', { class: 'grid' }, ...sounds, tab === 'favoris' ? '' : plusPad('Ajouter un son', openSound)));
 }
 async function folderPage(id, stale) {
   const f = folders.find(x => x.id === id);
@@ -700,26 +736,26 @@ async function folderPage(id, stale) {
   await signImages(list);
   if (stale()) return;
   main.replaceChildren(
-    el('div', { class: 'bar' }, el('h1', {}, f.name),
-      el('button', { class: 'btn ghost-dark', type: 'button', onclick: () => { location.hash = '#/liste'; } }, 'Retour à ma liste'),
-      el('button', { class: 'btn red', type: 'button', onclick: () => openFolder(f) }, 'Modifier le dossier'),
-      el('button', { class: 'btn ghost-dark', type: 'button', onclick: async () => {
+    el('div', { class: 'top' }, el('button', { class: 'btn ghost-dark', type: 'button', onclick: () => { location.hash = '#/liste'; } }, 'Retour à ma liste'), el('h1', {}, f.name)),
+    list.length ? el('div', { class: 'grid' }, ...list.map(soundCard))
+      : empty('Ce dossier est vide', "Sous chaque son, clique sur les trois points pour le ranger ici.", 'Voir ma liste', () => { location.hash = '#/liste'; }),
+    el('div', { class: 'under' }, el('button', { class: 'link', type: 'button', onclick: () => openFolder(f) }, 'Modifier le dossier'),
+      el('button', { class: 'link', type: 'button', onclick: async () => {
         if (!confirm(`Supprimer le dossier « ${f.name} » ? Les sons qu'il contient ne seront pas supprimés.`)) return;
         try {
           check(await db.from('folders').delete().eq('id', id));
           if (f.image_path) await db.storage.from('images-private').remove([f.image_path]);
           folders = folders.filter(x => x.id !== id); location.hash = '#/liste'; toast('Dossier supprimé.');
         } catch (e) { toast(explain(e)); }
-      } }, 'Supprimer le dossier')),
-    list.length ? el('div', { class: 'grid' }, ...list.map(soundCard))
-      : empty('Ce dossier est vide', "Sous chaque son, clique sur les trois points pour le ranger ici.", 'Voir ma liste', () => { location.hash = '#/liste'; }));
+      } }, 'Supprimer le dossier')));
 }
 
 /* ---------- Ranger / supprimer ---------- */
-function openMore(s) {
+function openMore(s, star) {
   $('#more-title').textContent = s.title;
   const body = $('#more-body');
   body.replaceChildren(
+    el('button', { class: 'btn yellow wide edit on-tel', type: 'button', onclick: () => { $('#dlg-more').close(); star.click(); } }, favs.has(s.id) ? 'Retirer des favoris' : 'Mettre en favori'),
     el('button', { class: 'btn yellow wide edit', type: 'button', onclick: () => downloadSound(s) }, 'Télécharger le son'),
     me?.id === s.user_id ? el('button', { class: 'btn yellow wide edit', type: 'button', onclick: () => { $('#dlg-more').close(); editSound(s); } }, 'Modifier ce son') : '',
     ...folders.map(f => {
@@ -808,7 +844,7 @@ async function suggestionsPage(stale) {
   if (stale()) return;
   pending = list.length; showPending();
   const face = (label, o) => el('div', {}, fillPad(el('div', { class: 'pad' }), o), el('p', { class: 'who' }, label));
-  main.replaceChildren(el('div', { class: 'bar' }, el('h1', {}, 'Ma liste'), listTabs()),
+  main.replaceChildren(listTop(), el('h1', { class: 'sub' }, 'Propositions reçues'),
     list.length ? el('div', { class: 'props' }, ...list.map(g => {
       const s = g.sounds, now = imageOf(s), img = g.image_mode === 'nouvelle' ? signed.get(g.image_path) : g.image_mode === 'garder' ? now : null;
       let busy = false;
@@ -846,7 +882,7 @@ async function reportsPage(stale) {
   }
   const list = [...groups.values()].sort((x, y) => y.n - x.n);
   main.replaceChildren(el('div', { class: 'bar' }, el('h1', {}, 'Signalements')),
-    list.length ? el('div', { class: 'grid' }, ...list.map(({ s, why }) => {
+    list.length ? el('div', { class: 'grid large' }, ...list.map(({ s, why }) => {
       const card = soundCard(s);
       $('.acts', card).replaceWith(
         el('p', { class: 'why' }, [...why].map(([k, n]) => `${REASONS[k]} (${n})`).join(', ')),
@@ -1170,8 +1206,9 @@ onSubmit(sf, async f => {
   $('#dlg-sound').close();
   if (old) { toast('Modifications enregistrées.'); render(); return; }
   toast(is_public ? 'Ton son est en ligne.' : 'Son ajouté à ta liste.');
-  if (is_public) sort = 'new'; else tab = 'tout';
-  const to = is_public ? '#/' : '#/liste';
+  const inList = location.hash.startsWith('#/liste');
+  if (is_public) sort = 'new'; else if (!inList) tab = 'tout';
+  const to = is_public && !inList ? '#/' : '#/liste';
   if (location.hash === to) render(); else location.hash = to;
 });
 
