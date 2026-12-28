@@ -2,9 +2,12 @@
 // Clé publique : elle est faite pour être visible. La sécurité est dans les règles de la base.
 const db = supabase.createClient('https://pxjilinacxctuqxprtzv.supabase.co', 'sb_publishable_GlyebdDIpL6--F4wZXYrAg_3_82eARV',
   { realtime: { worker: true } }); // la connexion reste active quand la page est en arrière-plan
-const MAX = 10, RATE = 44100, PAGE = 48, LIMIT = 50;
+const MAX = 10, RATE = 44100, PAGE = 48;
+// Les mêmes limites sont imposées par la base.
+const PLANS = { gratuit: { nom: 'Gratuit', sons: 50, favoris: 100 }, premium: { nom: 'Premium', sons: 200, favoris: 300 }, extra: { nom: 'Extra', sons: 1000, favoris: 2000 } };
+const limits = () => PLANS[me?.plan] || PLANS.gratuit;
 const COLORS = ['rouge', 'orange', 'jaune', 'brique', 'corail', 'creme'];
-const COLS = 'id,user_id,title,color,audio_path,image_path,duration_ms,is_public,score,layout,created_at,author:profiles!sounds_user_id_fkey(username)';
+const COLS = 'id,user_id,title,color,audio_path,image_path,duration_ms,is_public,score,layout,created_at,author:profiles!sounds_user_id_fkey(username,plan)';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -36,9 +39,16 @@ function toast(msg) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 4000);
 }
 const check = r => { if (r.error) throw r.error; return r.data; };
+// La base rend 1 000 lignes au plus par demande.
+async function every(make) {
+  const all = [];
+  for (let page; !page || page.length === 1000;) all.push(...page = check(await make().range(all.length, all.length + 999)));
+  return all;
+}
 function explain(e) {
   const m = String(e?.message || e);
-  if (/limite_50/.test(m)) return FULL;
+  if (/limite_50/.test(m)) return full();
+  if (/limite_favoris/.test(m)) return `Tu as déjà ${limits().favoris} favoris, c'est le maximum de ta formule. Retires-en un pour ajouter celui-ci.`;
   if (/invalid login/i.test(m)) return 'E-mail ou mot de passe incorrect.';
   if (/not confirmed/i.test(m)) return "Confirme d'abord ton adresse avec le lien reçu par e-mail.";
   if (/already registered/i.test(m)) return 'Un compte existe déjà avec cet e-mail.';
@@ -48,7 +58,7 @@ function explain(e) {
   if (/fetch|network/i.test(m)) return 'Connexion impossible. Vérifie ton réseau et réessaie.';
   return e?.friendly ? m : "Ça n'a pas marché. Réessaie dans un instant.";
 }
-const FULL = `Tu as déjà ${LIMIT} sons publiés, c'est le maximum. Supprime-en un, ou choisis « Moi seulement ».`;
+const full = () => `Tu as déjà ${limits().sons} sons publiés, c'est le maximum de ta formule. Supprime-en un, ou choisis « Moi seulement ».`;
 const oops = msg => Object.assign(new Error(msg), { friendly: true });
 
 /* ---------- Son ---------- */
@@ -489,24 +499,30 @@ async function loadMe(user) {
   me = null; votes = new Map(); favs = new Set(); folders = []; inFolder = new Set(); admin = false; pending = 0;
   if (user) {
     const [p, v, f, d, c, ad, g] = (await Promise.all([
-      db.from('profiles').select('username').eq('id', user.id).maybeSingle(),
+      db.from('profiles').select('username,plan').eq('id', user.id).maybeSingle(),
       db.from('votes').select('sound_id,value'),
-      db.from('favorites').select('sound_id'),
+      every(() => db.from('favorites').select('sound_id').order('sound_id')).then(data => ({ data })),
       db.from('folders').select('id,name,color,image_path,layout').order('created_at'),
       db.from('folder_sounds').select('folder_id,sound_id'),
       db.from('admins').select('user_id'),
       db.from('suggestions').select('id,sounds!inner(user_id)').eq('sounds.user_id', user.id),
     ])).map(check);
     if (!p) { await db.auth.signOut(); return; }
-    me = { id: user.id, username: p.username };
+    me = { id: user.id, username: p.username, plan: p.plan };
     votes = new Map(v.map(x => [x.sound_id, x.value]));
     favs = new Set(f.map(x => x.sound_id));
     folders = d; admin = ad.length > 0; pending = g.length;
     inFolder = new Set(c.map(x => fkey(x.folder_id, x.sound_id)));
   }
-  $('#account').textContent = me ? me.username : 'Connexion';
+  showAccount();
   $('[data-nav=signalements]').hidden = !admin; showPending();
   connectLine().catch(console.error);
+}
+// Le pseudo prend l'effet de la formule, partout où il s'affiche.
+const nick = a => el('span', { class: 'nick is-' + (a?.plan || 'gratuit') }, el('span', {}, a?.username || '?'));
+function showAccount() {
+  $('#account').className = 'btn ghost-dark' + (me && me.plan !== 'gratuit' ? ' vip is-' + me.plan : '');
+  $('#account').replaceChildren(el('span', {}, me ? me.username : 'Connexion'));
 }
 const showPending = () => $('[data-nav=liste]').classList.toggle('live', pending > 0);
 function needAccount() {
@@ -634,7 +650,7 @@ function soundCard(s) {
     busy = false;
   }
   return el('article', { class: 'card' }, pad,
-    el('p', { class: 'who' }, s.is_public ? 'par ' + (s.author?.username || '?') : 'Privé'),
+    el('p', { class: 'who' }, ...(s.is_public ? ['par ', nick(s.author)] : ['Privé'])),
     el('div', { class: 'acts' },
       el('div', { class: 'votes' }, ...(s.is_public ? [up, score, down] : [])),
       el('div', { class: 'votes' }, star, icon('more', "Plus d'options", () => openMore(s, star)))));
@@ -652,7 +668,7 @@ async function render() {
   // Ma liste s'affiche seule, sans l'en-tête du site.
   document.body.classList.toggle('solo', cur === 'liste' && !!me);
   try {
-    if (text) { main.replaceChildren(text.content.cloneNode(true)); scrollTo(0, 0); }
+    if (text) { main.replaceChildren(text.content.cloneNode(true)); if (page === 'premium') showPlans(); scrollTo(0, 0); }
     else if (cur === 'sortie') { outputPage(); if (window.SoundboardDesktop && !mic.cables.length) listAudio().then(() => mic.cables.length && refreshOutput()).catch(() => {}); }
     else if (cur === 'signalements') await reportsPage(stale);
     else if (cur === 'accueil') await home(stale);
@@ -663,6 +679,29 @@ async function render() {
     console.error(e);
     if (!stale()) main.replaceChildren(empty('Impossible de charger les sons', explain(e), 'Réessayer', render));
   }
+}
+// Pas encore de paiement : seul l'admin peut changer de formule, pour essayer.
+function showPlans() {
+  const cur = me?.plan || 'gratuit';
+  $$('.plan', main).forEach(card => {
+    const plan = card.dataset.plan, on = plan === cur;
+    card.classList.toggle('active', on);
+    card.classList.toggle('pick', admin && !on);
+    card.lastElementChild.replaceWith(on ? el('p', { class: 'on' }, 'Activé')
+      : el('button', { class: 'btn', type: 'button', disabled: !admin }, admin ? (plan === 'gratuit' ? 'Revenir au gratuit' : "S'abonner") : plan === 'gratuit' ? 'Inclus' : 'Bientôt disponible'));
+    card.onclick = admin && !on ? () => choosePlan(plan) : null;
+  });
+}
+let choosing = false;
+async function choosePlan(plan) {
+  if (choosing) return;
+  choosing = true;
+  try {
+    check(await db.rpc('choose_plan', { p: plan }));
+    me.plan = plan; showAccount(); showPlans();
+    toast(`Formule ${PLANS[plan].nom} activée.`);
+  } catch (e) { toast(explain(e)); }
+  choosing = false;
 }
 let searchTimer;
 async function home(stale) {
@@ -716,8 +755,8 @@ const plusPad = (text, onclick, cls = '') => el('button', { class: 'plus ' + cls
 async function listPage(stale) {
   if (tab === 'propositions') return suggestionsPage(stale);
   const [own, fav] = (await Promise.all([
-    db.from('sounds').select(COLS).eq('user_id', me.id).order('created_at', { ascending: false }),
-    db.from('favorites').select(`created_at,sounds(${COLS})`).order('created_at', { ascending: false }),
+    every(() => db.from('sounds').select(COLS).eq('user_id', me.id).order('created_at', { ascending: false }).order('id')).then(data => ({ data })),
+    every(() => db.from('favorites').select(`created_at,sounds(${COLS})`).order('created_at', { ascending: false }).order('sound_id')).then(data => ({ data })),
   ])).map(check);
   const favSounds = fav.map(f => f.sounds).filter(Boolean);
   const all = [...new Map([...own, ...favSounds].map(s => [s.id, s])).values()];
@@ -843,7 +882,7 @@ async function acceptSuggestion(g) {
   await dropSuggestion(g);
 }
 async function suggestionsPage(stale) {
-  const list = check(await db.from('suggestions').select(`id,title,color,layout,image_mode,image_path,author:profiles!suggestions_user_id_fkey(username),sounds!inner(${COLS})`).eq('sounds.user_id', me.id).order('created_at', { ascending: false }));
+  const list = check(await db.from('suggestions').select(`id,title,color,layout,image_mode,image_path,author:profiles!suggestions_user_id_fkey(username,plan),sounds!inner(${COLS})`).eq('sounds.user_id', me.id).order('created_at', { ascending: false }));
   await signImages([...list.map(g => g.sounds), ...list.filter(g => g.image_path).map(g => ({ image_path: g.image_path, is_public: false }))]);
   if (stale()) return;
   pending = list.length; showPending();
@@ -858,7 +897,7 @@ async function suggestionsPage(stale) {
         try { await run(g); toast(msg); render(); } catch (e) { toast(explain(e)); }
         busy = false;
       };
-      return el('article', { class: 'panel' }, el('p', {}, el('b', {}, g.author?.username || '?'), ' propose :'),
+      return el('article', { class: 'panel' }, el('p', {}, el('b', {}, nick(g.author)), ' propose :'),
         el('div', { class: 'duo' }, face('Maintenant', { color: s.color, text: s.title, img: now, layout: s.layout }), face('Proposition', { color: g.color, text: g.title, img, layout: g.layout })),
         el('div', { class: 'mod' }, el('button', { class: 'btn red', type: 'button', onclick: act(acceptSuggestion, 'Ton son est mis à jour.') }, 'Accepter'),
           el('button', { class: 'btn ghost-dark', type: 'button', onclick: act(dropSuggestion, 'Proposition refusée.') }, 'Refuser')));
@@ -1218,7 +1257,7 @@ onSubmit(sf, async f => {
   if (is_public && !old?.is_public) {
     const { count, error } = await db.from('sounds').select('id', { count: 'exact', head: true }).eq('user_id', me.id).eq('is_public', true);
     if (error) throw error;
-    if (count >= LIMIT) throw oops(FULL);
+    if (count >= limits().sons) throw oops(full());
   }
   const oldKind = old && (old.is_public ? 'public' : 'private'), moved = old && old.is_public !== is_public;
   const row = { title, color: f.color.value, is_public, layout: soundEd.layout() }, added = { sounds: [], images: [] };

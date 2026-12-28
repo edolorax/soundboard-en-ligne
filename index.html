@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="apple-mobile-web-app-title" content="Soundboard">
 <link rel="preload" href="fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
 <header>
@@ -196,12 +196,14 @@
 <template id="page-premium">
   <h1 class="page-title plans-title">Choisis ta formule</h1>
   <div class="plans">
-    <section class="plan active">
-      <h2 class="price">0&nbsp;€<i>/</i><span>mois</span></h2>
+    <section class="plan" data-plan="gratuit">
+      <h2 class="name">GRATUIT</h2>
+      <p class="price">0&nbsp;€<i>/</i><span>mois</span></p>
       <ul>
         <li>50 sons publiés</li>
         <li>10 secondes par son</li>
-        <li>Sons privés, favoris et dossiers</li>
+        <li>100 favoris</li>
+        <li>Sons privés et dossiers</li>
         <li>Votes et propositions de titre ou d'image</li>
         <li>Tes sons sur tous tes appareils connectés</li>
         <li>Sons dans ton micro sur Discord (ordinateur)</li>
@@ -209,24 +211,31 @@
       </ul>
       <p class="on">Activé</p>
     </section>
-    <section class="plan gold">
-      <h2 class="price">2,99&nbsp;€<i>/</i><span>mois</span></h2>
-      <p class="soon">Tout le gratuit, et en plus :</p>
+    <section class="plan gold" data-plan="premium">
+      <h2 class="name">PREMIUM</h2>
+      <p class="price">2,99&nbsp;€<i>/</i><span>mois</span></p>
+      <p class="soon">Tout le Gratuit, et en plus :</p>
       <ul>
         <li>200 sons publiés</li>
         <li>20 secondes par son</li>
+        <li>300 favoris</li>
+        <li>10 amis : lance tes sons chez eux, par surprise</li>
         <li>Plus de couleurs pour tes boutons</li>
-        <li>Un badge à côté de ton pseudo</li>
+        <li>Ton pseudo en doré brillant</li>
       </ul>
       <button class="btn" type="button" disabled>Bientôt disponible</button>
     </section>
-    <section class="plan max">
+    <section class="plan max" data-plan="extra">
       <span class="stars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-      <h2 class="price">9,99&nbsp;€<i>/</i><span>mois</span></h2>
-      <p class="soon">Tout le 2,99 €, et en plus :</p>
+      <h2 class="name">EXTRA</h2>
+      <p class="price">9,99&nbsp;€<i>/</i><span>mois</span></p>
+      <p class="soon">Tout le Premium, et en plus :</p>
       <ul>
         <li>1 000 sons publiés</li>
         <li>60 secondes par son</li>
+        <li>2 000 favoris</li>
+        <li>50 amis chez qui lancer tes sons</li>
+        <li>Ton pseudo en émeraude, encore plus brillant</li>
         <li>Des images animées sur tes boutons</li>
         <li>Des raccourcis clavier dans l'app Windows</li>
       </ul>
@@ -252,13 +261,13 @@
 <template id="page-confidentialite">
   <article class="text">
     <h1>Confidentialité</h1>
-    <p>Dernière mise à jour : 27 décembre 2026. Pas de publicité, pas de suivi, et tes données ne sont pas vendues.</p>
+    <p>Dernière mise à jour : 28 décembre 2026. Pas de publicité, pas de suivi, et tes données ne sont pas vendues.</p>
     <h2>Qui s'en occupe</h2>
     <p>Le site est géré par edolorax. Pour toute question ou demande, <a href="https://github.com/edolorax/soundboard-en-ligne/issues">écris un message sur GitHub</a>. Ces messages sont publics : n'y mets pas d'information personnelle.</p>
     <h2>Ce qui est enregistré</h2>
     <ul>
       <li>Ton e-mail et ton mot de passe (chiffré, personne ne peut le lire), pour te connecter.</li>
-      <li>Ton pseudo et tes sons publics, avec leur image : ils sont visibles par tout le monde.</li>
+      <li>Ton pseudo et tes sons publics, avec leur image : ils sont visibles par tout le monde. L'effet de ton pseudo montre aussi ta formule.</li>
       <li>Tes sons privés, votes, favoris et dossiers, pour faire fonctionner ta liste. Les autres utilisateurs ne les voient pas.</li>
       <li>Tes propositions de titre ou d'image : seul l'auteur du son les voit, avec ton pseudo.</li>
       <li>Le nom de tes appareils connectés, pour lancer un son de l'un à l'autre.</li>
@@ -278,6 +287,6 @@
 </template>
 
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=15"></script>
+<script src="app.js?v=16"></script>
 </body>
 </html>

@@ -288,7 +288,7 @@ header .premium{margin-left:auto}
   .premium{font-size:17px;padding:7px 20px}
   .account{float:none;margin:0 0 18px;gap:12px}
   .account .btn{flex:1;min-width:0}
-  .account #account{max-width:none}
+  .account #account,.account #account.vip{max-width:none}
   .bar .search{width:100%}
   #sort{width:100%}#sort .tabs button{flex:1}
 }
@@ -299,7 +299,12 @@ header .premium{margin-left:auto}
 .plans{display:grid;grid-template-columns:repeat(3,minmax(0,300px));justify-content:center;align-items:center;gap:26px;padding:22px 0 30px}
 .plan{position:relative;display:flex;flex-direction:column;border-radius:20px;padding:24px;background:var(--paper);min-height:410px}
 .plan.gold{z-index:1}
-.price{display:flex;align-items:center;font-size:38px;line-height:1;white-space:nowrap}
+.plan{transition:scale .35s cubic-bezier(.2,.8,.3,1)}
+.plan.pick,.plan.pick .btn{cursor:pointer}
+@media(hover:hover){.plan:hover{scale:1.05;z-index:2}}
+.name{font-size:24px;letter-spacing:.03em;line-height:1;margin-bottom:14px}
+.plan.max .name{font-size:30px}
+.price{margin:0;font-family:Lilita,sans-serif;display:flex;align-items:center;font-size:38px;line-height:1;white-space:nowrap}
 .price i{font:300 46px/1 Figtree,sans-serif;margin:0 9px 0 11px;opacity:.55;transform:skewX(-8deg)}
 .price span{font:800 18px/1 Figtree,sans-serif;letter-spacing:.02em;padding-top:9px}
 .plan ul{list-style:none;padding:0;margin:20px 0;display:grid;gap:9px;font-size:15px}
@@ -311,6 +316,7 @@ header .premium{margin-left:auto}
 .plan.max li::before{border-color:#00301d}
 .plan>:last-child{margin:auto 0 0;width:100%;min-height:46px;border-radius:11px;font-weight:800;display:grid;place-items:center}
 .plan .on{background:var(--red);color:#fff}
+.plan .btn{background:#3a0a0618}
 .plan .btn:disabled{opacity:1;cursor:default;filter:none}
 .plan.active{box-shadow:0 0 0 3px var(--red)}
 .plan.gold,.plan.max{overflow:hidden;isolation:isolate}
@@ -321,6 +327,7 @@ header .premium{margin-left:auto}
 .plan.max::after{animation-duration:2.6s}
 .plan.max .price{font-size:44px}
 .plan.max .btn{background:#00301d;color:#5dffb8}
+.plan.gold .on,.plan.max .on{background:#fff;color:inherit}
 .stars i{position:absolute;z-index:-1;width:26px;height:26px;background:#fff;clip-path:polygon(50% 0,59% 41%,100% 50%,59% 59%,50% 100%,41% 59%,0 50%,41% 41%);animation:twinkle 2.2s ease-in-out infinite}
 .stars i:nth-child(1){right:22px;top:18px;width:34px;height:34px}
 .stars i:nth-child(2){right:60px;top:138px;animation-delay:.7s}
@@ -331,3 +338,19 @@ header .premium{margin-left:auto}
 @keyframes twinkle{0%,to{transform:scale(.2) rotate(0);opacity:0}50%{transform:scale(1) rotate(45deg);opacity:1}}
 @media(max-width:860px){.plans-title{text-align:left}.plans{grid-template-columns:minmax(0,420px);gap:22px;padding-top:8px}.plan,.plan.gold,.plan.max{min-height:0}}
 @media(prefers-reduced-motion:reduce){.plan.gold,.plan.max,.plan::after,.stars i{animation:none!important}}
+
+/* Pseudos des formules payantes : mêmes effets que les cadres */
+.nick.is-premium,.nick.is-extra,#account.vip{position:relative;display:inline-block;overflow:hidden;isolation:isolate;vertical-align:middle;font-weight:900}
+.nick>span,#account>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nick.is-gratuit,.nick.is-gratuit>span{display:inline}
+.nick.is-premium,.nick.is-extra{border-radius:8px;padding:1px 8px;max-width:calc(100% - 28px);line-height:1.45}
+.nick.is-premium,#account.is-premium{color:#4a2500;background:linear-gradient(180deg,#fff3a6,#ffd21f 42%,#f0a400 58%,#ffdf5a);box-shadow:inset 0 0 0 1.5px #fff6c4}
+.nick.is-extra,#account.is-extra{color:#00301d;background:linear-gradient(180deg,#d6ffe9,#2dffa4 40%,#00c270 58%,#7dffc8);box-shadow:inset 0 0 0 1.5px #e9fff4}
+.nick.is-extra{font-size:1.12em;letter-spacing:.02em}
+.nick.is-premium::after,.nick.is-extra::after,#account.vip::after{content:"";position:absolute;z-index:-1;top:-20%;bottom:-20%;left:0;width:34%;background:linear-gradient(100deg,transparent,#fffffff2,transparent);transform:translateX(-160%) skewX(-18deg);animation:shine 3.2s ease-in-out infinite}
+.nick.is-extra::after,#account.is-extra::after{animation-duration:2.1s}
+#account.vip{font-size:17px;letter-spacing:.02em;padding:10px 20px;max-width:210px}
+#account.is-premium{animation:glow 2.4s ease-in-out infinite alternate}
+#account.is-extra{font-size:19px;animation:nick-extra 1.3s ease-in-out infinite alternate}
+@keyframes nick-extra{from{box-shadow:inset 0 0 0 2px #e9fff4,0 0 0 3px #00b266,0 0 14px #00a35c}to{box-shadow:inset 0 0 0 2px #fff,0 0 0 3px #00d47c,0 0 34px #00c878}}
+@media(prefers-reduced-motion:reduce){.nick::after,#account.vip,#account.vip::after{animation:none!important}.plan{transition:none}}
