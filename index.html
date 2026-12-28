@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Soundboard En Ligne</title>
-<meta name="description" content="Clique, ça fait du bruit. Écoute, vote et publie des sons de 5 secondes maximum.">
+<meta name="description" content="Clique, ça fait du bruit. Écoute, vote et publie des sons de 10 secondes maximum.">
 <meta name="theme-color" content="#d92316">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect y='4' width='32' height='28' rx='7' fill='%238f150d'/%3E%3Crect width='32' height='28' rx='7' fill='%23ff7a1a'/%3E%3C/svg%3E">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="apple-mobile-web-app-title" content="Soundboard">
 <link rel="preload" href="fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 <header>
@@ -20,9 +20,12 @@
     <a href="#/" data-nav="accueil">Accueil</a>
     <a href="#/liste" data-nav="liste">Ma liste</a>
     <a href="#/sortie" data-nav="sortie">Sortie</a>
-    <a href="#/app" data-nav="app">L'app</a>
     <a href="#/signalements" data-nav="signalements" hidden>Signalements</a>
   </nav>
+  <div class="extra">
+    <a class="app-link" href="#/app" data-nav="app">APPLICATION</a>
+    <button class="premium" id="premium" type="button">PREMIUM</button>
+  </div>
   <div class="account">
     <button class="btn yellow" id="add">Ajouter un son</button>
     <button class="btn ghost" id="account">Connexion</button>
@@ -72,15 +75,22 @@
     </div>
     <div id="trim" hidden>
       <p id="trim-out"></p>
-      <canvas id="wave" height="88" aria-hidden="true"></canvas>
-      <small>Fais glisser l'onde pour un réglage fin, ou la barre pour avancer vite.</small>
-      <input name="start" type="range" min="0" step="0.01" value="0" aria-label="Début de l'extrait">
+      <canvas id="wave" height="96" aria-hidden="true"></canvas>
+      <small>Tire les deux poignées pour couper le début et la fin. 10 secondes maximum.</small>
+      <label id="slide">Se déplacer dans le fichier <input name="start" type="range" min="0" step="0.01" value="0"></label>
       <div class="fine">
-        <button type="button" data-step="-0.1" aria-label="Reculer de 0,1 seconde">−0,1</button>
-        <button type="button" data-step="-0.01" aria-label="Reculer de 0,01 seconde">−0,01</button>
-        <label>Début (s) <input name="exact" type="number" min="0" step="0.01" value="0" inputmode="decimal"></label>
-        <button type="button" data-step="0.01" aria-label="Avancer de 0,01 seconde">+0,01</button>
-        <button type="button" data-step="0.1" aria-label="Avancer de 0,1 seconde">+0,1</button>
+        <button type="button" data-of="A" data-step="-0.1" aria-label="Début : reculer de 0,1 seconde">−0,1</button>
+        <button type="button" data-of="A" data-step="-0.01" aria-label="Début : reculer de 0,01 seconde">−0,01</button>
+        <label>Début (s) <input name="exactA" type="number" min="0" step="0.01" value="0" inputmode="decimal"></label>
+        <button type="button" data-of="A" data-step="0.01" aria-label="Début : avancer de 0,01 seconde">+0,01</button>
+        <button type="button" data-of="A" data-step="0.1" aria-label="Début : avancer de 0,1 seconde">+0,1</button>
+      </div>
+      <div class="fine">
+        <button type="button" data-of="B" data-step="-0.1" aria-label="Fin : reculer de 0,1 seconde">−0,1</button>
+        <button type="button" data-of="B" data-step="-0.01" aria-label="Fin : reculer de 0,01 seconde">−0,01</button>
+        <label>Fin (s) <input name="exactB" type="number" min="0" step="0.01" value="0" inputmode="decimal"></label>
+        <button type="button" data-of="B" data-step="0.01" aria-label="Fin : avancer de 0,01 seconde">+0,01</button>
+        <button type="button" data-of="B" data-step="0.1" aria-label="Fin : avancer de 0,1 seconde">+0,1</button>
       </div>
       <button type="button" class="btn ghost-dark wide-btn" id="listen">Écouter l'extrait</button>
     </div>
@@ -226,6 +236,6 @@
 </template>
 
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

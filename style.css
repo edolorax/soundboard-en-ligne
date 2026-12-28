@@ -145,7 +145,7 @@ footer a,.text a,.note a{color:inherit;text-underline-offset:3px}
 .mod .btn{padding:8px 10px;width:100%}
 
 #trim-out{margin:0 0 8px;font-weight:700;font-variant-numeric:tabular-nums}
-#wave{display:block;width:100%;height:88px;border-radius:12px;background:#ffe3a3;cursor:grab;touch-action:pan-y}
+#wave{display:block;width:100%;height:96px;border-radius:12px;background:#ffe3a3;cursor:grab;touch-action:pan-y}
 #wave:active{cursor:grabbing}
 .fine{display:flex;align-items:flex-end;gap:6px;margin:4px 0 12px}
 .fine label{flex:1;margin:0;min-width:84px;font-size:14px;text-align:center}
@@ -263,3 +263,19 @@ nav a.live::after,.picks .live::after{content:"";display:inline-block;width:10px
   .picks{width:100%;margin:0;gap:12px}
   .picks button{flex:1;padding:16px 6px;font-size:18px}
 }
+
+#slide{margin:10px 0 4px;font-size:14px}
+.time{position:absolute;right:6%;bottom:5%;padding:.1em .45em;border-radius:.5em;background:var(--face);color:var(--text);font:700 clamp(9px,6.6cqw,12px)/1.3 Figtree,sans-serif;font-variant-numeric:tabular-nums;pointer-events:none}
+
+.extra{display:flex;align-items:center;gap:14px}
+.app-link{border:3px solid var(--paper);border-radius:12px;color:var(--paper);text-decoration:none;font-size:20px;font-weight:900;letter-spacing:.04em;padding:7px 16px;line-height:1.3}
+.app-link:hover,.app-link[aria-current]{background:var(--paper);color:var(--red)}
+.premium{position:relative;overflow:hidden;border:0;border-radius:12px;padding:10px 24px;font-size:22px;font-weight:900;letter-spacing:.05em;line-height:1.3;color:#4a2500;background:linear-gradient(180deg,#fff3a6,#ffd21f 42%,#f0a400 58%,#ffdf5a);box-shadow:inset 0 0 0 2px #fff6c4,0 0 18px #ffd84aa6;animation:glow 2.4s ease-in-out infinite alternate}
+.premium::after{content:"";position:absolute;top:-20%;bottom:-20%;left:0;width:34%;background:linear-gradient(100deg,transparent,#fffffff2,transparent);transform:translateX(-160%) skewX(-18deg);animation:shine 3.2s ease-in-out infinite}
+.premium:hover{filter:brightness(1.06)}
+@keyframes glow{to{box-shadow:inset 0 0 0 2px #fff6c4,0 0 34px #ffe27a}}
+@keyframes shine{0%,35%{transform:translateX(-160%) skewX(-18deg)}80%,to{transform:translateX(420%) skewX(-18deg)}}
+@media(max-width:1340px){header{column-gap:18px}.app-link{font-size:18px;padding:7px 12px}.premium{font-size:19px;padding:9px 18px}}
+@media(max-width:1200px){.extra{order:4;width:100%}}
+@media(max-width:760px){.extra{gap:12px}.extra>*{flex:1;text-align:center}}
+@media(prefers-reduced-motion:reduce){.premium,.premium::after{animation:none}}

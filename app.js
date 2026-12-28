@@ -2,7 +2,7 @@
 // Clé publique : elle est faite pour être visible. La sécurité est dans les règles de la base.
 const db = supabase.createClient('https://pxjilinacxctuqxprtzv.supabase.co', 'sb_publishable_GlyebdDIpL6--F4wZXYrAg_3_82eARV',
   { realtime: { worker: true } }); // la connexion reste active quand la page est en arrière-plan
-const MAX = 5, RATE = 44100, PAGE = 48, LIMIT = 50;
+const MAX = 10, RATE = 44100, PAGE = 48, LIMIT = 50;
 const COLORS = ['rouge', 'orange', 'jaune', 'brique', 'corail', 'creme'];
 const COLS = 'id,user_id,title,color,audio_path,image_path,duration_ms,is_public,score,layout,created_at,author:profiles!sounds_user_id_fkey(username)';
 
@@ -70,8 +70,11 @@ async function audioFile(s) {
 }
 async function downloadSound(s) {
   try {
-    const blob = await audioFile(s), name = (s.title.replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').replace(/^[. ]+|[. ]+$/g, '') || 'son') + '.wav';
+    let blob = await audioFile(s);
+    const name = (s.title.replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').replace(/^[. ]+|[. ]+$/g, '') || 'son') + '.wav';
     if (window.SoundboardAndroid) {
+      // L'app Android refuse les fichiers de plus de 1 Mo une fois encodés : au-delà, on allège un peu.
+      if (blob.size > 740000) { const buf = await load(s); blob = (await cutWav(buf, 0, buf.duration, 32000)).blob; }
       const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(blob); });
       if (!window.SoundboardAndroid.save(name, data)) throw new Error('save');
       toast('Son enregistré dans Téléchargements.');
@@ -146,7 +149,7 @@ function finish(s) {
   }));
   animate(s.id, Math.min(MAX, full.duration), false, wait - LOOP);
 }
-function startBuffer(id, buf, from, loop = false) {
+function startBuffer(id, buf, from, loop = false, len = MAX) {
   stop(id);
   const outs = [], toMic = mic.on && id !== 'preview';
   if (!toMic || out.hear) outs.push([audio(), ctx.destination]);
@@ -157,10 +160,10 @@ function startBuffer(id, buf, from, loop = false) {
     Object.assign(src, { full: buf, dest, t0: c.currentTime + .01 });
     if (!i) src.onended = () => stop(id);
     src.loop = loop;
-    loop ? src.start(src.t0) : src.start(0, from, MAX);
+    loop ? src.start(src.t0) : src.start(0, from, len);
     return src;
   }));
-  animate(id, Math.min(MAX, buf.duration - from), loop);
+  animate(id, Math.min(len, buf.duration - from), loop);
 }
 function animate(id, seconds, loop = false, delay = 0) {
   padsOf(id).forEach(p => {
@@ -568,7 +571,7 @@ const clamp = (v, min, max, def) => Number.isFinite(v) ? Math.min(max, Math.max(
 const cleanBox = (o, d) => ({ x: clamp(o.x, -50, 150, d.x), y: clamp(o.y, -50, 150, d.y), w: clamp(o.w, 5, 500, d.w), h: clamp(o.h, 5, 500, d.h), r: clamp(o.r, -180, 180, 0) });
 function layoutOf(layout, text, hasImg) {
   const size = text.length > 14 || text.split(/\s/).some(w => w.length > 9) ? 100 : 130;
-  const dt = hasImg ? { x: 50, y: 87, w: 82, h: 82, r: 0 } : { x: 50, y: 50, w: size, h: size, r: 0 };
+  const dt = hasImg ? { x: 50, y: 80, w: 82, h: 82, r: 0 } : { x: 50, y: 50, w: size, h: size, r: 0 };
   const t = layout?.t, i = layout?.i;
   return {
     t: { ...(t ? cleanBox(t, dt) : dt), c: t && INKS[t.c] ? t.c : 'auto', b: t ? !!t.b : hasImg },
@@ -596,6 +599,7 @@ function fillPad(pad, { color, text, img, layout }) {
 function soundCard(s) {
   const pad = fillPad(pressable(el('button', { class: 'pad', type: 'button', 'data-id': s.id, onpointerenter: () => ctx && load(s).catch(() => {}) }), s), { color: s.color, text: s.title, img: imageOf(s), layout: s.layout });
   if (playing.has(s.id)) pad.classList.add('playing');
+  pad.append(el('span', { class: 'time' }, fr(s.duration_ms / 1000) + ' s'));
   const up = icon('up', 'Pour', () => vote(1), votes.get(s.id) === 1);
   const down = icon('down', 'Contre', () => vote(-1), votes.get(s.id) === -1);
   const score = el('output', { 'aria-label': 'Score' }, String(s.score));
@@ -683,7 +687,7 @@ async function home(stale) {
   if (stale()) return;
   $$('.more, .empty', main).forEach(n => n.remove());
   grid.replaceChildren(...cards(first));
-  if (!first.length) main.append(query ? empty('Aucun son trouvé', 'Essaie un autre mot.') : empty('Aucun son pour le moment', 'Publie le premier : 5 secondes maximum.', 'Ajouter un son', openSound));
+  if (!first.length) main.append(query ? empty('Aucun son trouvé', 'Essaie un autre mot.') : empty('Aucun son pour le moment', 'Publie le premier : 10 secondes maximum.', 'Ajouter un son', openSound));
   if (first.length === PAGE) {
     let from = PAGE;
     const b = el('button', { class: 'btn red more', type: 'button', onclick: async () => {
@@ -931,12 +935,12 @@ async function prepareImage(file) {
   throw oops("Cette image est trop lourde. Essaie avec une autre.");
 }
 const extOf = blob => ({ 'image/webp': 'webp', 'image/png': 'png' }[blob.type] || 'jpg');
-async function cutWav(buf, start) {
-  const frames = Math.max(1, Math.floor(Math.min(MAX, buf.duration - start) * RATE));
-  const off = new OfflineAudioContext(1, frames, RATE), src = off.createBufferSource();
+async function cutWav(buf, start, end, rate = RATE) {
+  const frames = Math.max(1, Math.floor(Math.min(MAX, end - start) * rate + 1e-6));
+  const off = new OfflineAudioContext(1, frames, rate), src = off.createBufferSource();
   src.buffer = buf; src.connect(off.destination); src.start(0, start);
   const pcm = Int16Array.from((await off.startRendering()).getChannelData(0), x => Math.max(-1, Math.min(1, x)) * 32767);
-  return { blob: wavOf(pcm, RATE), ms: Math.max(1, Math.round(frames / RATE * 1000)) };
+  return { blob: wavOf(pcm, rate), ms: Math.max(1, Math.round(frames / rate * 1000)) };
 }
 function wavOf(pcm, rate) {
   const size = pcm.length * 2, v = new DataView(new ArrayBuffer(44 + size));
@@ -1058,60 +1062,77 @@ const soundEd = setupEditor($('#sound-form'), '', 'Ton texte');
 const suggestEd = setupEditor($('#suggest-form'), '', 'Ton texte');
 const folderEd = setupEditor($('#folder-form'), 'folder', 'Mon dossier');
 
-/* Extrait : la barre avance vite, l'onde et les boutons règlent au centième. */
-let source = null, newAudio = false, audioTurn = 0, editing = null, playedAt = 0;
-const sf = $('#sound-form'), wave = $('#wave'), VIEW = 7, LEAD = 1;
+/* Extrait : de A à B, réglé avec les deux poignées de l'onde ou au centième avec les boutons. */
+let source = null, newAudio = false, audioTurn = 0, editing = null, playedAt = 0, A = 0, B = 0, view = { from: 0, span: 1 };
+const sf = $('#sound-form'), wave = $('#wave'), LEAD = 1, MIN = .1;
 const fr = n => n.toFixed(2).replace('.', ',');
-const startAt = () => +sf.start.value;
+const isLong = () => source.duration > MAX;
 function setSource(buf) {
   source = buf;
   $('#trim').hidden = !buf;
   if (!buf) return;
-  sf.start.max = sf.exact.max = Math.max(0, Math.floor((buf.duration - .1) * 100) / 100);
-  setStart(0);
+  $('#slide').hidden = !isLong();
+  A = 0; B = Math.min(MAX, buf.duration);
+  showTrim();
 }
-function setStart(v) {
-  sf.start.value = Math.min(+sf.start.max, Math.max(0, v || 0));
-  sf.exact.value = startAt().toFixed(2);
-  showStart();
+const shortest = () => Math.min(MIN, source.duration);
+function setA(v) {
+  A = Math.min(source.duration - shortest(), Math.max(0, v || 0));
+  B = Math.min(source.duration, Math.max(A + shortest(), Math.min(B, A + MAX)));
 }
-function showStart() {
-  const end = Math.min(source.duration, startAt() + MAX);
-  $('#trim-out').textContent = `Extrait : de ${fr(startAt())} s à ${fr(end)} s (${fr(end - startAt())} s)`;
+function setB(v) {
+  B = Math.min(source.duration, Math.max(shortest(), v || 0));
+  A = Math.max(0, Math.min(B - shortest(), Math.max(A, B - MAX)));
+}
+function slideTo(v) { const len = B - A; A = Math.max(0, Math.min(source.duration - len, v || 0)); B = A + len; }
+// Son court : on le voit en entier. Son long : la vue suit l'extrait, sauf pendant qu'on tire une poignée.
+function showTrim(keepView = false, typing = null) {
+  if (!keepView) view = isLong() ? { from: A - LEAD, span: MAX + 2 * LEAD } : { from: -source.duration * .06, span: source.duration * 1.12 };
+  sf.start.max = source.duration - (B - A); sf.start.value = A;
+  if (typing !== sf.exactA) sf.exactA.value = A.toFixed(2);
+  if (typing !== sf.exactB) sf.exactB.value = B.toFixed(2);
+  $('#trim-out').textContent = `Extrait : ${fr(B - A)} s, de ${fr(A)} s à ${fr(B)} s`;
   drawWave();
 }
 let frame = 0;
 function drawWave() { frame ||= requestAnimationFrame(() => { frame = 0; paintWave(); }); }
 function paintWave() {
-  const w = wave.clientWidth, h = 88, dpr = devicePixelRatio || 1;
+  const w = wave.clientWidth, h = 96, dpr = devicePixelRatio || 1;
   if (!source || !w) return;
   wave.width = w * dpr; wave.height = h * dpr;
   const g = wave.getContext('2d'), data = source.getChannelData(0), rate = source.sampleRate;
-  const from = startAt() - LEAD, x = t => (t - from) / VIEW * w, end = Math.min(source.duration, startAt() + MAX);
+  const { from, span } = view, x = t => (t - from) / span * w;
   g.scale(dpr, dpr);
-  g.fillStyle = '#fff'; g.fillRect(x(startAt()), 0, x(end) - x(startAt()), h);
+  g.fillStyle = '#fff'; g.fillRect(x(A), 0, x(B) - x(A), h);
   for (let px = 0; px < w; px += 3) {
-    const t = from + px / w * VIEW, a = Math.floor(t * rate), b = Math.floor((t + 3 / w * VIEW) * rate);
+    const t = from + px / w * span, a = Math.floor(t * rate), b = Math.floor((t + 3 / w * span) * rate);
     if (a < 0 || a >= data.length) continue;
     let peak = 0;
     for (let i = a, step = Math.max(1, (b - a) >> 7); i < b && i < data.length; i += step) peak = Math.max(peak, Math.abs(data[i]));
-    const bar = Math.max(2, Math.min(1, peak) * (h - 12));
-    g.fillStyle = t >= startAt() - .001 && t < end ? '#d92316' : '#cf9a45';
+    const bar = Math.max(2, Math.min(1, peak) * (h - 16));
+    g.fillStyle = t >= A - .001 && t < B ? '#d92316' : '#cf9a45';
     g.fillRect(px, (h - bar) / 2, 2, bar);
   }
-  g.fillStyle = '#3a0b06'; g.fillRect(x(startAt()) - 1, 0, 2, h);
+  // Poignées, tournées vers l'extérieur pour ne pas cacher l'extrait.
+  for (const [t, side] of [[A, -1], [B, 1]]) {
+    const left = side < 0 ? x(t) - 12 : x(t);
+    g.fillStyle = '#3a0b06'; g.beginPath(); g.roundRect(left, 0, 12, h, side < 0 ? [6, 0, 0, 6] : [0, 6, 6, 0]); g.fill();
+    g.fillStyle = '#ffcb2e'; g.fillRect(left + 5, h / 2 - 11, 2, 22);
+  }
   if (playing.has('preview')) {
     const t = playedAt + ctx.currentTime;
-    if (t < end) g.fillRect(x(t), 0, 2, h);
+    if (t < B) { g.fillStyle = '#3a0b06'; g.fillRect(x(t), 0, 2, h); }
     drawWave();
   }
 }
-function preview() {
+function preview(from = A) {
   if (!source) return;
-  startBuffer('preview', source, startAt());
-  playedAt = startAt() - ctx.currentTime;
+  startBuffer('preview', source, from, false, B - from);
+  playedAt = from - ctx.currentTime;
   drawWave();
 }
+// Quand on règle la fin, on n'écoute que la fin.
+const previewEnd = () => preview(Math.max(A, B - 1.5));
 function openEditor(s) {
   editing = s; soundEd.reset(s); newAudio = false; audioTurn++; setSource(null);
   $('#sound-title').textContent = s ? 'Modifier le son' : 'Ajouter un son';
@@ -1145,18 +1166,36 @@ sf.audio.addEventListener('retry', () => {
   newAudio = false; const t = audioTurn;
   if (editing) load(editing).then(b => { if (t === audioTurn) setSource(b); }).catch(() => {});
 });
-sf.start.addEventListener('input', () => { stop('preview'); setStart(startAt()); });
-sf.start.addEventListener('change', preview);
-sf.exact.addEventListener('input', () => { stop('preview'); sf.start.value = Math.min(+sf.start.max, Math.max(0, +sf.exact.value || 0)); showStart(); });
-sf.exact.addEventListener('change', () => { setStart(startAt()); preview(); });
-sf.exact.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); setStart(startAt()); preview(); } });
-$$('[data-step]').forEach(b => b.addEventListener('click', () => { setStart(Math.round((startAt() + +b.dataset.step) * 100) / 100); preview(); }));
-$('#listen').addEventListener('click', preview);
+sf.start.addEventListener('input', () => { stop('preview'); slideTo(+sf.start.value); showTrim(); });
+sf.start.addEventListener('change', () => preview());
+for (const [input, set, hear] of [[sf.exactA, setA, () => preview()], [sf.exactB, setB, previewEnd]]) {
+  const done = () => { set(+input.value); showTrim(); hear(); };
+  input.addEventListener('change', done);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); done(); } });
+}
+$$('[data-step]').forEach(b => b.addEventListener('click', () => {
+  const end = b.dataset.of === 'B', v = Math.round(((end ? B : A) + +b.dataset.step) * 100) / 100;
+  end ? setB(v) : setA(v); showTrim(); end ? previewEnd() : preview();
+}));
+$('#listen').addEventListener('click', () => preview());
 let drag = null;
-wave.addEventListener('pointerdown', e => { if (source) { wave.setPointerCapture(e.pointerId); stop('preview'); drag = { x: e.clientX, at: startAt() }; } });
-wave.addEventListener('pointermove', e => { if (drag) setStart(drag.at - (e.clientX - drag.x) / wave.clientWidth * VIEW); });
-wave.addEventListener('pointerup', () => { if (drag) { drag = null; preview(); } });
-wave.addEventListener('pointercancel', () => { drag = null; });
+const waveX = t => (t - view.from) / view.span * wave.clientWidth;
+wave.addEventListener('pointerdown', e => {
+  if (!source || drag || e.button) return;
+  const px = e.clientX - wave.getBoundingClientRect().left, toA = Math.abs(px - waveX(A) + 6), toB = Math.abs(px - waveX(B) - 6);
+  const part = Math.min(toA, toB) > 24 ? 'all' : toA < toB ? 'A' : 'B';
+  wave.setPointerCapture(e.pointerId); stop('preview');
+  drag = { id: e.pointerId, part, x: e.clientX, A, B };
+});
+wave.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const dt = (e.clientX - drag.x) / wave.clientWidth * view.span;
+  if (drag.part === 'A') setA(drag.A + dt); else if (drag.part === 'B') setB(drag.B + dt);
+  else slideTo(drag.A + (isLong() ? -dt : dt)); // son long : on fait glisser l'onde sous l'extrait
+  showTrim(drag.part !== 'all');
+});
+const dropWave = e => { if (drag?.id !== e.pointerId) return; const end = drag.part === 'B'; drag = null; showTrim(); if (e.type === 'pointerup') end ? previewEnd() : preview(); };
+wave.addEventListener('pointerup', dropWave); wave.addEventListener('pointercancel', dropWave);
 addEventListener('resize', () => source && drawWave());
 $('#dlg-sound').addEventListener('close', () => { audioTurn++; stop('preview'); });
 
@@ -1184,8 +1223,8 @@ onSubmit(sf, async f => {
   const oldKind = old && (old.is_public ? 'public' : 'private'), moved = old && old.is_public !== is_public;
   const row = { title, color: f.color.value, is_public, layout: soundEd.layout() }, added = { sounds: [], images: [] };
   try {
-    if (!old || newAudio || (source && startAt() > 0)) {
-      const { blob, ms } = await cutWav(source, startAt());
+    if (!old || newAudio || (source && (A > 0 || B < source.duration))) {
+      const { blob, ms } = await cutWav(source, A, B);
       added.sounds.push(row.audio_path = await upload('sounds-' + kind, 'wav', blob));
       row.duration_ms = ms;
     } else if (moved) added.sounds.push(row.audio_path = await copyFile('sounds-' + oldKind, 'sounds-' + kind, old.audio_path));
@@ -1253,6 +1292,7 @@ $$('dialog').forEach(d => {
 });
 $$('[data-mode]').forEach(b => b.addEventListener('click', () => openAuth(b.dataset.mode)));
 $('#add').addEventListener('click', openSound);
+$('#premium').addEventListener('click', () => toast('Premium arrive bientôt.'));
 $('#account').addEventListener('click', () => {
   if (!me) return openAuth('login');
   $('#more-title').textContent = me.username;
