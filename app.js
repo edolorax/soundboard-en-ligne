@@ -626,9 +626,10 @@ function fillPad(pad, { color, text, img, layout }) {
 function soundPad(s) {
   const pad = fillPad(pressable(el('button', { class: 'pad', type: 'button', 'data-id': s.id, onpointerenter: () => ctx && load(s).catch(() => {}) }), s), { color: s.color, text: s.title, img: imageOf(s), layout: s.layout });
   if (playing.has(s.id)) pad.classList.add('playing');
-  pad.append(el('span', { class: 'time' }, fr(s.duration_ms / 1000) + ' s'));
   return pad;
 }
+// La durée s'affiche sous le bouton, jamais dessus : elle cacherait le texte ou l'image.
+const timeOf = s => el('span', { class: 'time' }, fr(s.duration_ms / 1000) + ' s');
 // Les flèches de vote d'un son, avec son score au milieu.
 function voteButtons(s, changed) {
   const up = icon('up', 'Pour', () => vote(1), votes.get(s.id) === 1);
@@ -671,7 +672,7 @@ function soundCard(s) {
     busy = false;
   }
   return el('article', { class: 'card' }, pad,
-    el('p', { class: 'who' }, ...(s.is_public ? ['par ', playerLink(s.author)] : ['Privé'])),
+    el('p', { class: 'who with-time' }, el('span', { class: 'by' }, ...(s.is_public ? [playerLink(s.author)] : ['Privé'])), timeOf(s)),
     el('div', { class: 'acts' },
       el('div', { class: 'votes' }, ...(s.is_public ? voteButtons(s) : [])),
       el('div', { class: 'votes' }, me?.id !== s.user_id ? friendIcon(s) : '', star, icon('more', "Plus d'options", () => openMore(s, star)))));
@@ -679,11 +680,11 @@ function soundCard(s) {
 const empty = (title, text, label, onclick) => el('div', { class: 'empty' }, el('h2', {}, title), el('p', {}, text), label && el('button', { class: 'btn red', type: 'button', onclick }, label));
 const tabs = (items, cur, pick) => el('div', { class: 'tabs' }, ...items.map(([k, t]) => el('button', { type: 'button', 'aria-pressed': String(k === cur), onclick: () => pick(k) }, t)));
 
-let sort = 'top', query = '', tab = 'tout', run = 0;
+let sort = 'top', query = '', span = 0, wanted = '', tab = 'tout', run = 0;
 async function render() {
   const mine = ++run, [, page, id] = location.hash.split('/');
   const text = page && $('#page-' + CSS.escape(page));
-  const cur = page === 'liste' || page === 'dossier' ? 'liste' : page === 'signalements' && admin ? page : ['app', 'sortie', 'premium', 'amis', 'podium', 'joueur'].includes(page) ? page : text ? 'texte' : 'accueil';
+  const cur = page === 'liste' || page === 'dossier' ? 'liste' : page === 'signalements' && admin ? page : ['app', 'sortie', 'premium', 'amis', 'podium', 'joueur', 'comptes'].includes(page) ? page : text ? 'texte' : 'accueil';
   $$('[data-nav]').forEach(a => a.dataset.nav === cur ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const stale = () => mine !== run;
   $('#add').hidden = cur !== 'accueil' && cur !== 'joueur';
@@ -697,6 +698,7 @@ async function render() {
     else if (cur === 'signalements') await reportsPage(stale);
     else if (cur === 'accueil') await home(stale);
     else if (cur === 'podium') await podiumPage(stale);
+    else if (cur === 'comptes') await accountsPage(stale);
     else if (cur === 'joueur') await playerPage(id, stale);
     else if (cur === 'amis') {
       if (me) await friendsPage(id, stale);
@@ -734,6 +736,12 @@ async function choosePlan(plan) {
   choosing = false;
 }
 let searchTimer;
+// Tranches de durée de l'accueil, en secondes : ]de, à].
+const SPANS = [[0, 5], [5, 10], [10, 20], [20, 30], [30, 40], [40, 50], [50, 60]];
+const spanBar = () => el('div', { class: 'spans', role: 'group', 'aria-label': 'Durée des sons' },
+  el('button', { type: 'button', 'aria-pressed': String(!span), onclick: () => { span = 0; render(); } }, 'Toutes'),
+  ...SPANS.map(([from, to]) => el('button', { type: 'button', 'aria-pressed': String(span === to), title: `De ${from + 1} à ${to} secondes`, 'aria-label': `De ${from + 1} à ${to} secondes`,
+    onclick: () => { span = span === to ? 0 : to; render(); } }, to + ' s')));
 async function home(stale) {
   let grid = $('#home-grid');
   if (!grid) {
@@ -741,12 +749,14 @@ async function home(stale) {
     main.replaceChildren(el('div', { class: 'bar' }, el('h1', {}, 'Tous les sons'),
       el('input', { class: 'search', type: 'search', placeholder: 'Chercher un son', 'aria-label': 'Chercher un son', value: query,
         oninput: e => { query = e.target.value.trim(); clearTimeout(searchTimer); searchTimer = setTimeout(render, 250); } }), el('span', { id: 'sort' })),
-      el('p', { class: 'hint' }, 'Un clic joue le son. Reste appuyé pour répéter son début en boucle.'), grid);
+      el('div', { class: 'under' }, el('p', { class: 'hint' }, 'Un clic joue le son. Reste appuyé pour répéter son début en boucle.'), el('span', { id: 'spans' })), grid);
   }
+  $('#spans').replaceChildren(spanBar());
   $('#sort').replaceChildren(tabs([['top', 'Les mieux votés'], ['new', 'Nouveaux']], sort, k => { sort = k; render(); }));
   const fetchPage = async from => {
     let q = db.from('sounds').select(COLS).eq('is_public', true);
     if (query) q = q.ilike('title', '%' + query.replace(/[\\%_]/g, '\\$&') + '%');
+    if (span) q = q.gt('duration_ms', SPANS.find(x => x[1] === span)[0] * 1000).lte('duration_ms', span * 1000);
     if (sort === 'top') q = q.order('score', { ascending: false });
     return check(await q.order('created_at', { ascending: false }).order('id').range(from, from + PAGE - 1));
   };
@@ -756,7 +766,7 @@ async function home(stale) {
   if (stale()) return;
   $$('.more, .empty', main).forEach(n => n.remove());
   grid.replaceChildren(...cards(first));
-  if (!first.length) main.append(query ? empty('Aucun son trouvé', 'Essaie un autre mot.') : empty('Aucun son pour le moment', 'Publie le premier : 10 secondes maximum.', 'Ajouter un son', openSound));
+  if (!first.length) main.append(span ? empty('Aucun son de cette durée', query ? 'Essaie une autre durée ou un autre mot.' : 'Choisis une autre durée pour écouter des sons.') : query ? empty('Aucun son trouvé', 'Essaie un autre mot.') : empty('Aucun son pour le moment', 'Publie le premier : 10 secondes maximum.', 'Ajouter un son', openSound));
   if (first.length === PAGE) {
     let from = PAGE;
     const b = el('button', { class: 'btn red more', type: 'button', onclick: async () => {
@@ -1025,7 +1035,7 @@ function loadChat(older = false) {
 function bubble(m) {
   const d = new Date(m.created_at), today = d.toDateString() === new Date().toDateString();
   return el('div', { class: 'msg' + (m.sender === me.id ? ' mine' : '') },
-    m.body ? el('p', {}, m.body) : m.sound ? soundPad(m.sound) : el('p', {}, "Ce son n'est plus disponible."),
+    m.body ? el('p', {}, m.body) : m.sound ? el('div', { class: 'sent' }, soundPad(m.sound), timeOf(m.sound)) : el('p', {}, "Ce son n'est plus disponible."),
     el('time', { datetime: m.created_at }, d.toLocaleString('fr-FR', today ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })));
 }
 
@@ -1044,7 +1054,7 @@ function pickSound(f) {
       if (from === 'tous') q = q.order('score', { ascending: false });
       const list = check(await q.order('created_at', { ascending: false }).limit(PAGE)).map(x => x.sounds || x);
       if (mine !== turn) return;
-      grid.replaceChildren(...list.map(s => el('div', { class: 'card' }, soundPad(s), el('button', { class: 'btn red wide', type: 'button', onclick: async e => {
+      grid.replaceChildren(...list.map(s => el('div', { class: 'card' }, soundPad(s), timeOf(s), el('button', { class: 'btn red wide', type: 'button', onclick: async e => {
         const b = e.currentTarget; b.disabled = true;
         try { await sendMessage(f, { sound_id: s.id }); dlg.close(); toast('Son envoyé.'); } catch (x) { b.disabled = false; toast(explain(x)); }
       } }, 'Envoyer'))));
@@ -1107,6 +1117,37 @@ async function podiumPage(stale) {
       secretPlay(p), el('div', { class: 'votes', role: 'group', 'aria-label': 'Voter pour ce son' }, ...arrows));
   };
   box.replaceChildren(list.length ? el('ol', {}, ...list.map(row)) : empty('Le podium est vide', 'Publie le premier son pour monter dessus.'));
+}
+// Tous les comptes, par ordre alphabétique, même ceux qui n'ont rien publié.
+async function accountsPage(stale) {
+  let box = $('#accounts');
+  if (!box) {
+    box = el('div', { id: 'accounts' });
+    main.replaceChildren(el('div', { class: 'bar' }, el('h1', {}, 'Comptes')), el('div', { class: 'under' }, el('p', { class: 'hint', id: 'how-many' }),
+      el('input', { class: 'search', type: 'search', placeholder: 'Chercher un pseudo', 'aria-label': 'Chercher un pseudo', value: wanted, maxlength: 20,
+        oninput: e => { wanted = e.target.value.trim(); clearTimeout(searchTimer); searchTimer = setTimeout(render, 250); } })), box);
+  }
+  const fetchPage = async from => {
+    let q = db.from('profiles').select('id,username,plan,grade,created_at,sounds!sounds_user_id_fkey(count)', { count: 'exact' }).eq('sounds.is_public', true);
+    if (wanted) q = q.ilike('username', '%' + wanted.replace(/[\\%_]/g, '\\$&') + '%');
+    const r = await q.order('username').order('id').range(from, from + PAGE - 1);
+    return { list: check(r), total: r.count };
+  };
+  const row = p => el('li', {}, el('a', { class: 'account-row' + (p.id === me?.id ? ' me' : ''), href: '#/joueur/' + encodeURIComponent(p.username) },
+    el('span', { class: 'tags' }, nick(p), rankTag(p)),
+    el('span', {}, plural(p.sounds[0]?.count || 0, 'son') + ' · depuis ' + new Date(p.created_at).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }))));
+  const { list, total } = await fetchPage(0);
+  if (stale()) return;
+  $('#how-many').textContent = plural(total, 'compte');
+  if (!list.length) { box.replaceChildren(empty('Aucun compte trouvé', 'Essaie un autre pseudo.')); return; }
+  const ul = el('ul', { class: 'accounts' }, ...list.map(row));
+  let from = PAGE;
+  const more = total > PAGE ? el('button', { class: 'btn red more', type: 'button', onclick: async () => {
+    more.disabled = true;
+    try { const next = await fetchPage(from); if (stale()) return; from += PAGE; ul.append(...next.list.map(row)); if (from >= next.total) more.remove(); } catch (e) { toast(explain(e)); }
+    more.disabled = false;
+  } }, 'Voir plus de comptes') : '';
+  box.replaceChildren(ul, more);
 }
 async function playerPage(name, stale) {
   let who; try { who = decodeURIComponent(name || ''); } catch { who = ''; }
