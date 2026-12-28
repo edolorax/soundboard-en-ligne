@@ -7,7 +7,7 @@ const MAX = 10, RATE = 44100, PAGE = 48;
 const PLANS = { gratuit: { nom: 'Gratuit', sons: 50, favoris: 100 }, premium: { nom: 'Premium', sons: 200, favoris: 300 }, extra: { nom: 'Extra', sons: 1000, favoris: 2000 } };
 const limits = () => PLANS[me?.plan] || PLANS.gratuit;
 const COLORS = ['rouge', 'orange', 'jaune', 'brique', 'corail', 'creme'];
-const COLS = 'id,user_id,title,color,audio_path,image_path,duration_ms,is_public,score,layout,created_at,author:profiles!sounds_user_id_fkey(username,plan)';
+const COLS = 'id,user_id,title,color,audio_path,image_path,duration_ms,is_public,score,layout,created_at,author:profiles!sounds_user_id_fkey(username,plan,grade)';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -507,7 +507,7 @@ async function loadMe(user) {
   me = null; votes = new Map(); favs = new Set(); folders = []; inFolder = new Set(); admin = false; pending = 0;
   if (user) {
     const [p, v, f, d, c, ad, g] = (await Promise.all([
-      db.from('profiles').select('username,plan').eq('id', user.id).maybeSingle(),
+      db.from('profiles').select('username,plan,grade').eq('id', user.id).maybeSingle(),
       db.from('votes').select('sound_id,value'),
       every(() => db.from('favorites').select('sound_id').order('sound_id')).then(data => ({ data })),
       db.from('folders').select('id,name,color,image_path,layout').order('created_at'),
@@ -516,7 +516,7 @@ async function loadMe(user) {
       db.from('suggestions').select('id,sounds!inner(user_id)').eq('sounds.user_id', user.id),
     ])).map(check);
     if (!p) { await db.auth.signOut(); return; }
-    me = { id: user.id, username: p.username, plan: p.plan };
+    me = { id: user.id, username: p.username, plan: p.plan, grade: p.grade };
     votes = new Map(v.map(x => [x.sound_id, x.value]));
     favs = new Set(f.map(x => x.sound_id));
     folders = d; admin = ad.length > 0; pending = g.length;
@@ -527,9 +527,12 @@ async function loadMe(user) {
   connectLine().catch(console.error);
 }
 // Le pseudo prend l'effet de la formule, partout où il s'affiche.
-const nick = a => el('span', { class: 'nick is-' + (a?.plan || 'gratuit') }, el('span', {}, a?.username || '?'));
+// Le grade admin passe avant la formule : même taille que l'Extra, en rubis.
+const look = a => a?.grade === 'admin' ? 'extra is-admin' : a?.plan || 'gratuit';
+const nick = a => el('span', { class: 'nick is-' + look(a) }, el('span', {}, a?.username || '?'));
+const rankTag = a => a?.grade === 'admin' ? el('b', { class: 'tag' }, 'Admin') : '';
 function showAccount() {
-  $('#account').className = 'btn ghost-dark' + (me && me.plan !== 'gratuit' ? ' vip is-' + me.plan : '');
+  $('#account').className = 'btn ghost-dark' + (me && look(me) !== 'gratuit' ? ' vip is-' + look(me) : '');
   $('#account').replaceChildren(el('span', {}, me ? me.username : 'Connexion'));
 }
 const showPending = () => $('[data-nav=liste]').classList.toggle('live', pending > 0);
@@ -877,7 +880,7 @@ async function loadFriends() {
   const who = me;
   if (!who) { friends = []; blocked = []; unread = new Map(); showUnread(); return; }
   const [f, b, u] = await Promise.all([
-    db.from('friendships').select('sender,accepted,a:profiles!friendships_sender_fkey(id,username,plan),b:profiles!friendships_receiver_fkey(id,username,plan)').then(check),
+    db.from('friendships').select('sender,accepted,a:profiles!friendships_sender_fkey(id,username,plan,grade),b:profiles!friendships_receiver_fkey(id,username,plan,grade)').then(check),
     db.from('blocks').select('who:profiles!blocks_blocked_fkey(id,username)').then(check),
     every(() => db.from('messages').select('sender').eq('receiver', who.id).is('read_at', null).order('id')),
   ]);
@@ -971,7 +974,7 @@ function openChat(f) {
     form.busy = false;
   });
   box.replaceChildren(
-    el('div', { class: 'chat-top' }, el('a', { class: 'btn ghost-dark back', href: '#/amis' }, 'Retour'), playerLink(f), icon('more', "Plus d'options", () => friendMenu(f))),
+    el('div', { class: 'chat-top' }, el('a', { class: 'btn ghost-dark back', href: '#/amis' }, 'Retour'), playerLink(f), rankTag(f), icon('more', "Plus d'options", () => friendMenu(f))),
     el('div', { id: 'chat', role: 'log', tabindex: 0, 'aria-label': 'Messages avec ' + f.username }), form);
   loadChat().catch(e => toast(explain(e)));
 }
@@ -1100,20 +1103,20 @@ async function podiumPage(stale) {
     const total = el('b', { class: 'score' }, unit(p[board]));
     const arrows = voteButtons({ id: p.sound.id, score: p.best }, d => { p.votes += d; p.best += d; total.textContent = unit(p[board]); });
     return el('li', { class: 'rank' + (i < 3 ? ' top' + (i + 1) : '') + (p.id === me?.id ? ' me' : ''), value: i + 1 },
-      el('span', { class: 'place', 'aria-hidden': 'true' }, String(i + 1)), el('div', { class: 'name-score' }, playerLink(p), total),
+      el('span', { class: 'place', 'aria-hidden': 'true' }, String(i + 1)), el('div', { class: 'name-score' }, playerLink(p), el('span', { class: 'tags' }, rankTag(p), total)),
       secretPlay(p), el('div', { class: 'votes', role: 'group', 'aria-label': 'Voter pour ce son' }, ...arrows));
   };
   box.replaceChildren(list.length ? el('ol', {}, ...list.map(row)) : empty('Le podium est vide', 'Publie le premier son pour monter dessus.'));
 }
 async function playerPage(name, stale) {
   let who; try { who = decodeURIComponent(name || ''); } catch { who = ''; }
-  const p = /^[\w-]{3,20}$/.test(who) && check(await db.from('profiles').select('id,username,plan').ilike('username', who.replace(/_/g, '\\_')).maybeSingle());
+  const p = /^[\w-]{3,20}$/.test(who) && check(await db.from('profiles').select('id,username,plan,grade').ilike('username', who.replace(/_/g, '\\_')).maybeSingle());
   if (stale()) return;
   if (!p) { main.replaceChildren(empty('Joueur introuvable', 'Ce compte n\'existe pas ou a été supprimé.', 'Voir le podium', () => { location.hash = '#/podium'; })); return; }
   const list = await every(() => db.from('sounds').select(COLS).eq('user_id', p.id).eq('is_public', true).order('score', { ascending: false }).order('created_at', { ascending: false }).order('id'));
   if (stale()) return;
   const add = me?.id === p.id ? '' : el('button', { class: 'btn red', type: 'button', 'data-friend': p.id, onclick: () => askFriend(p) }, el('span', {}, 'Ajouter en ami'));
-  main.replaceChildren(el('div', { class: 'player-top' }, el('h1', {}, nick(p)), el('p', {}, plural(list.length, 'son') + ' · ' + plural(list.reduce((n, s) => n + s.score, 0), 'vote')), add),
+  main.replaceChildren(el('div', { class: 'player-top' }, el('h1', {}, nick(p)), rankTag(p), el('p', {}, plural(list.length, 'son') + ' · ' + plural(list.reduce((n, s) => n + s.score, 0), 'vote')), add),
     list.length ? el('div', { class: 'grid' }, ...list.map(soundCard)) : empty('Aucun son public', `${p.username} n'a encore rien publié.`));
   paintFriendButtons();
 }
@@ -1197,7 +1200,7 @@ async function acceptSuggestion(g) {
   await dropSuggestion(g);
 }
 async function suggestionsPage(stale) {
-  const list = check(await db.from('suggestions').select(`id,title,color,layout,image_mode,image_path,author:profiles!suggestions_user_id_fkey(username,plan),sounds!inner(${COLS})`).eq('sounds.user_id', me.id).order('created_at', { ascending: false }));
+  const list = check(await db.from('suggestions').select(`id,title,color,layout,image_mode,image_path,author:profiles!suggestions_user_id_fkey(username,plan,grade),sounds!inner(${COLS})`).eq('sounds.user_id', me.id).order('created_at', { ascending: false }));
   await signImages([...list.map(g => g.sounds), ...list.filter(g => g.image_path).map(g => ({ image_path: g.image_path, is_public: false }))]);
   if (stale()) return;
   pending = list.length; showPending();
