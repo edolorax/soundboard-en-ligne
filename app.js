@@ -685,6 +685,7 @@ async function render() {
   const stale = () => mine !== run;
   $('#add').hidden = cur !== 'accueil' && cur !== 'joueur';
   if (cur !== 'amis') chatWith = null;
+  document.body.classList.toggle('mid', cur === 'podium' || cur === 'premium');
   // Ma liste s'affiche seule, sans l'en-tête du site.
   document.body.classList.toggle('solo', cur === 'liste' && !!me);
   try {
@@ -934,8 +935,8 @@ function paintFriends() {
   const group = (title, list, make) => list.length ? [el('h2', {}, title), ...list.map(make)] : [];
   const got = friends.filter(f => !f.accepted && !f.asked), sent = friends.filter(f => !f.accepted && f.asked), ok = realFriends();
   box.replaceChildren(
-    ...group('Demandes reçues', got, f => line(f, small('Accepter', async () => check(await db.rpc('accept_friend', { other: f.id })), true), small('Refuser', () => dropFriend(f.id)),
-      el('button', { class: 'link', type: 'button', onclick: act(() => block(f)) }, 'Bloquer'))),
+    ...group('Demandes reçues', got, f => el('div', { class: 'friend ask' }, nick(f), small('Accepter', async () => check(await db.rpc('accept_friend', { other: f.id })), true), small('Refuser', () => dropFriend(f.id)),
+      small('Bloquer', () => block(f)))),
     ...group('Tes amis', ok, f => {
       const n = unread.get(f.id);
       return el('a', { class: 'friend', href: '#/amis/' + f.id, 'aria-current': chatWith === f.id ? 'true' : null }, nick(f), n ? el('b', { class: 'count', 'aria-label': n + ' non lus' }, n > 99 ? '99+' : String(n)) : '');
