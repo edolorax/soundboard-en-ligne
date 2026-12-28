@@ -669,9 +669,9 @@ async function home(stale) {
   let grid = $('#home-grid');
   if (!grid) {
     grid = el('div', { class: 'grid', id: 'home-grid' });
-    main.replaceChildren(el('div', { class: 'bar' }, el('h1', {}, 'Tous les sons'), el('span', { id: 'sort' }),
+    main.replaceChildren(el('div', { class: 'bar' }, el('h1', {}, 'Tous les sons'),
       el('input', { class: 'search', type: 'search', placeholder: 'Chercher un son', 'aria-label': 'Chercher un son', value: query,
-        oninput: e => { query = e.target.value.trim(); clearTimeout(searchTimer); searchTimer = setTimeout(render, 250); } })),
+        oninput: e => { query = e.target.value.trim(); clearTimeout(searchTimer); searchTimer = setTimeout(render, 250); } }), el('span', { id: 'sort' })),
       el('p', { class: 'hint' }, 'Un clic joue le son. Reste appuyé pour répéter son début en boucle.'), grid);
   }
   $('#sort').replaceChildren(tabs([['top', 'Les mieux votés'], ['new', 'Nouveaux']], sort, k => { sort = k; render(); }));

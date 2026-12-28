@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="apple-mobile-web-app-title" content="Soundboard">
 <link rel="preload" href="fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 <header>
@@ -22,17 +22,17 @@
     <a href="#/sortie" data-nav="sortie">Sortie</a>
     <a href="#/signalements" data-nav="signalements" hidden>Signalements</a>
   </nav>
-  <div class="extra">
-    <a class="app-link" href="#/app" data-nav="app">APPLICATION</a>
-    <button class="premium" id="premium" type="button">PREMIUM</button>
-  </div>
-  <div class="account">
-    <button class="btn yellow" id="add">Ajouter un son</button>
-    <button class="btn ghost" id="account">Connexion</button>
-  </div>
+  <a class="app-link" href="#/app" data-nav="app">APPLICATION</a>
+  <button class="premium" id="premium" type="button">PREMIUM</button>
 </header>
 
-<main id="main"></main>
+<div class="page">
+  <div class="account">
+    <button class="btn red" id="add">Ajouter un son</button>
+    <button class="btn ghost-dark" id="account">Connexion</button>
+  </div>
+  <main id="main"></main>
+</div>
 <footer>
   <a href="#/regles">Règles</a>
   <a href="#/confidentialite">Confidentialité</a>
@@ -236,6 +236,6 @@
 </template>
 
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=11"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>

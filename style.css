@@ -9,14 +9,16 @@ button{cursor:pointer;touch-action:manipulation}
 h1,h2{font-family:Lilita,sans-serif;font-weight:400;line-height:1.05;margin:0;text-wrap:balance}
 :focus-visible{outline:3px solid var(--ink);outline-offset:3px}
 
-header{background:var(--red);color:var(--paper);display:flex;align-items:center;gap:12px 28px;flex-wrap:wrap;padding:14px var(--gap)}
+header{background:var(--red);color:var(--paper);display:flex;align-items:center;gap:12px 28px;flex-wrap:wrap;padding:7px var(--gap)}
 header :focus-visible{outline-color:var(--paper)}
 .logo{font:400 28px/1 Lilita,sans-serif;color:var(--paper);text-decoration:none;white-space:nowrap}
 .logo span{color:var(--yellow)}
 nav{display:flex;gap:4px}
 nav a{color:var(--paper);text-decoration:none;font-weight:700;padding:9px 14px;border-radius:10px}
 nav a[aria-current]{background:var(--brick)}
-.account{margin-left:auto;display:flex;gap:10px}
+/* Flotte à droite de la première ligne de chaque page. */
+.account{float:right;display:flex;gap:10px;margin:2px 0 14px 20px}
+.account #account{max-width:170px;overflow:hidden;text-overflow:ellipsis}
 
 .btn{border:0;border-radius:10px;padding:10px 16px;font-weight:700;min-height:44px;white-space:nowrap}
 .btn.yellow{background:var(--yellow);color:var(--ink)}
@@ -27,7 +29,8 @@ nav a[aria-current]{background:var(--brick)}
 .btn:hover{filter:brightness(1.07)}
 .btn:disabled{opacity:.6;cursor:wait}
 
-main{padding:var(--gap);width:100%;max-width:1500px;margin:0 auto;flex:1}
+main{display:block}
+.page{padding:var(--gap);width:100%;max-width:1500px;margin:0 auto;flex:1}
 .bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-bottom:var(--gap)}
 .bar h1{font-size:clamp(28px,4vw,40px);margin-right:auto;overflow-wrap:anywhere}
 .tabs{display:flex;flex-wrap:wrap;gap:4px;background:#ffb01f;border-radius:12px;padding:4px}
@@ -115,15 +118,12 @@ legend{font-weight:700;padding:0;margin-bottom:8px}
 #toast.on{transform:translate(-50%,0);visibility:visible}
 
 @media(max-width:760px){
-  .account{order:2}
   nav{order:3;width:100%}
   nav a{flex:1;text-align:center}
   .logo{font-size:23px}
   .logo span{display:block}
 }
 @media(max-width:480px){
-  .account{gap:6px}.account .btn{padding:10px 11px;font-size:14px}
-  .account #account{max-width:104px;overflow:hidden;text-overflow:ellipsis}
   .editor{grid-template-columns:1fr}.editor .preview{width:240px;margin:0 auto}
   .search{width:100%}
 }
@@ -218,8 +218,8 @@ nav a.live::after,.picks .live::after{content:"";display:inline-block;width:10px
 .duo .who{margin:18px 2px 0;font-weight:700}
 
 /* Ma liste : page seule, sans l'en-tête */
-.solo header,.solo footer{display:none}
-.solo main{padding-top:clamp(20px,4vw,44px);padding-bottom:60px}
+.solo header,.solo footer,.solo .account{display:none}
+.solo .page{padding-top:clamp(20px,4vw,44px);padding-bottom:60px}
 .solo .grid{gap:clamp(30px,4vw,52px) clamp(14px,3vw,40px)}
 .solo .grid + .grid{margin-top:clamp(40px,6vw,72px)}
 .solo .card .votes:first-child{display:none}
@@ -267,7 +267,6 @@ nav a.live::after,.picks .live::after{content:"";display:inline-block;width:10px
 #slide{margin:10px 0 4px;font-size:14px}
 .time{position:absolute;right:6%;bottom:5%;padding:.1em .45em;border-radius:.5em;background:var(--face);color:var(--text);font:700 clamp(9px,6.6cqw,12px)/1.3 Figtree,sans-serif;font-variant-numeric:tabular-nums;pointer-events:none}
 
-.extra{display:flex;align-items:center;gap:14px}
 .app-link{border:3px solid var(--paper);border-radius:12px;color:var(--paper);text-decoration:none;font-size:20px;font-weight:900;letter-spacing:.04em;padding:7px 16px;line-height:1.3}
 .app-link:hover,.app-link[aria-current]{background:var(--paper);color:var(--red)}
 .premium{position:relative;overflow:hidden;border:0;border-radius:12px;padding:10px 24px;font-size:22px;font-weight:900;letter-spacing:.05em;line-height:1.3;color:#4a2500;background:linear-gradient(180deg,#fff3a6,#ffd21f 42%,#f0a400 58%,#ffdf5a);box-shadow:inset 0 0 0 2px #fff6c4,0 0 18px #ffd84aa6;animation:glow 2.4s ease-in-out infinite alternate}
@@ -275,7 +274,20 @@ nav a.live::after,.picks .live::after{content:"";display:inline-block;width:10px
 .premium:hover{filter:brightness(1.06)}
 @keyframes glow{to{box-shadow:inset 0 0 0 2px #fff6c4,0 0 34px #ffe27a}}
 @keyframes shine{0%,35%{transform:translateX(-160%) skewX(-18deg)}80%,to{transform:translateX(420%) skewX(-18deg)}}
-@media(max-width:1340px){header{column-gap:18px}.app-link{font-size:18px;padding:7px 12px}.premium{font-size:19px;padding:9px 18px}}
-@media(max-width:1200px){.extra{order:4;width:100%}}
-@media(max-width:760px){.extra{gap:12px}.extra>*{flex:1;text-align:center}}
+header .premium{margin-left:auto}
+#home-grid,.hint{clear:both}
+.bar .search{width:330px}
+@media(max-width:1290px){.bar .search{width:220px}}
+@media(max-width:960px){header .premium{order:1}header nav{order:2;flex:1 1 calc(100% - 230px)}.app-link{order:3}}
+@media(max-width:760px){
+  header{gap:8px 10px;padding:8px var(--gap)}
+  nav{width:auto;gap:0}
+  .app-link{font-size:15px;border-width:2px;border-radius:10px;padding:7px 9px;letter-spacing:.02em}
+  .premium{font-size:17px;padding:7px 20px}
+  .account{float:none;margin:0 0 18px;gap:12px}
+  .account .btn{flex:1;min-width:0}
+  .account #account{max-width:none}
+  .bar .search{width:100%}
+  #sort{width:100%}#sort .tabs button{flex:1}
+}
 @media(prefers-reduced-motion:reduce){.premium,.premium::after{animation:none}}
