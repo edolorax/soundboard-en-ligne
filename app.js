@@ -1304,6 +1304,29 @@ if (/error_description=/.test(location.hash)) { toast('Ce lien a expiré ou a d�
 navigator.mediaDevices?.addEventListener?.('devicechange', async () => { if (mic.on) { await listAudio(); refreshOutput(); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && me) loadDevices().catch(console.error); });
 addEventListener('hashchange', () => { $$('dialog[open]').forEach(d => (d.id === 'dlg-auth' && authMode === 'reset') || d.close()); render(); });
+// Une page ou une app laissée ouverte garderait l'ancien code : elle se recharge quand une nouvelle version sort,
+// mais jamais pendant un son, l'envoi dans le micro ou une fenêtre ouverte.
+const versionIn = text => /app\.js\?v=(\d+)/.exec(text)?.[1];
+const VERSION = versionIn($('script[src*="app.js"]').src);
+let newer = false;
+const idle = () => !playing.size && !presses.size && !mic.on && !micBusy && !$('dialog[open]');
+function refresh() {
+  if (!newer || !idle() || store('sb-maj') === newer) return;
+  store('sb-maj', newer); // une seule tentative par version
+  location.reload();
+}
+async function checkVersion() {
+  try {
+    const r = await fetch('./?maj=' + Date.now(), { cache: 'no-store' }), v = r.ok && versionIn(await r.text());
+    newer = v && v !== VERSION ? v : false;
+  } catch { return; }
+  // Dans un navigateur, recharger couperait le droit de jouer du son : on attend que quelqu'un soit devant la page.
+  if (appVersion) refresh();
+}
+setInterval(checkVersion, 5 * 60000);
+if (appVersion) setInterval(refresh, 15000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion().then(refresh); });
+addEventListener('hashchange', refresh);
 let known;
 db.auth.onAuthStateChange((event, session) => setTimeout(async () => {
   if (event === 'PASSWORD_RECOVERY') openAuth('reset');
