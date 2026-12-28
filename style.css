@@ -354,3 +354,15 @@ header .premium{margin-left:auto}
 #account.is-extra{font-size:19px;animation:nick-extra 1.3s ease-in-out infinite alternate}
 @keyframes nick-extra{from{box-shadow:inset 0 0 0 2px #e9fff4,0 0 0 3px #00b266,0 0 14px #00a35c}to{box-shadow:inset 0 0 0 2px #fff,0 0 0 3px #00d47c,0 0 34px #00c878}}
 @media(prefers-reduced-motion:reduce){.nick::after,#account.vip,#account.vip::after{animation:none!important}.plan{transition:none}}
+
+/* Premium : même cadre, lettres plus grandes. Extra : majuscules, encore plus gros et plus gras. */
+.nick.is-premium{font-size:1.22em;line-height:1.19;padding:1px 3px}
+#account.is-premium{font-size:21px;line-height:1.1;padding:0 11px}
+.nick.is-extra,#account.is-extra{text-transform:uppercase;-webkit-text-stroke:.5px currentColor}
+.nick.is-extra{font-size:1.4em;line-height:1.35;letter-spacing:.03em;padding:1px 9px}
+#account.is-extra{font-size:24px;line-height:1.1;padding:0 18px;max-width:240px;-webkit-text-stroke-width:.8px}
+@media(max-width:600px){
+  .who:has(.is-extra){font-size:0}
+  .nick.is-extra{font-size:14.5px;letter-spacing:0;padding:1px 6px;max-width:100%}
+}
+@media(max-width:350px){.nick.is-extra{font-size:12.5px}#account.is-extra{font-size:18px;padding:0 10px}}
