@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="apple-mobile-web-app-title" content="Soundboard">
 <link rel="preload" href="fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 </head>
 <body>
 <header>
@@ -194,28 +194,29 @@
 </template>
 
 <template id="page-premium">
-  <h1 class="page-title">Choisis ta formule</h1>
+  <h1 class="page-title plans-title">Choisis ta formule</h1>
   <div class="plans">
     <section class="plan active">
-      <h2 class="price">0&nbsp;€ <span>gratuit</span></h2>
+      <h2 class="price">0&nbsp;€<i>/</i><span>mois</span></h2>
       <ul>
         <li>50 sons publiés</li>
         <li>10 secondes par son</li>
         <li>Sons privés, favoris et dossiers</li>
         <li>Votes et propositions de titre ou d'image</li>
         <li>Tes sons sur tous tes appareils connectés</li>
-        <li>Envoi dans le micro sur ordinateur, pour Discord et les jeux</li>
+        <li>Sons dans ton micro sur Discord (ordinateur)</li>
         <li>Apps Windows et Android</li>
       </ul>
       <p class="on">Activé</p>
     </section>
     <section class="plan gold">
-      <h2 class="price">2,99&nbsp;€ <span>par mois</span></h2>
+      <h2 class="price">2,99&nbsp;€<i>/</i><span>mois</span></h2>
       <p class="soon">Les fonctionnalités arrivent bientôt.</p>
       <button class="btn" type="button" disabled>Bientôt disponible</button>
     </section>
     <section class="plan max">
-      <h2 class="price">9,99&nbsp;€ <span>par mois</span></h2>
+      <span class="stars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <h2 class="price">9,99&nbsp;€<i>/</i><span>mois</span></h2>
       <p class="soon">Les fonctionnalités arrivent bientôt.</p>
       <button class="btn" type="button" disabled>Bientôt disponible</button>
     </section>
@@ -265,6 +266,6 @@
 </template>
 
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=13"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>
