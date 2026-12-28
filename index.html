@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="apple-mobile-web-app-title" content="Soundboard">
 <link rel="preload" href="fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=17">
+<link rel="stylesheet" href="style.css?v=18">
 </head>
 <body>
 <header>
@@ -19,6 +19,7 @@
   <nav aria-label="Navigation">
     <a href="#/" data-nav="accueil">Accueil</a>
     <a href="#/liste" data-nav="liste">Ma liste</a>
+    <a href="#/amis" data-nav="amis">Amis</a>
     <a href="#/sortie" data-nav="sortie">Sortie</a>
     <a href="#/signalements" data-nav="signalements" hidden>Signalements</a>
   </nav>
@@ -148,6 +149,12 @@
   <div id="more-body"></div>
 </dialog>
 
+<dialog id="dlg-pick" aria-labelledby="pick-title">
+  <button type="button" class="close" aria-label="Fermer">×</button>
+  <h2 id="pick-title">Envoyer un son</h2>
+  <div id="pick-body"></div>
+</dialog>
+
 <dialog id="dlg-report" aria-labelledby="report-title">
   <form id="report-form">
     <button type="button" class="close" aria-label="Fermer">×</button>
@@ -203,11 +210,8 @@
         <li>50 sons publiés</li>
         <li>10 secondes par son</li>
         <li>100 favoris</li>
-        <li>Sons privés et dossiers</li>
-        <li>Votes et propositions de titre ou d'image</li>
-        <li>Tes sons sur tous tes appareils connectés</li>
-        <li>Sons dans ton micro sur Discord (ordinateur)</li>
-        <li>Apps Windows et Android</li>
+        <li>6 couleurs de boutons</li>
+        <li>Amis : messages et envoi de sons</li>
       </ul>
       <p class="on">Activé</p>
     </section>
@@ -219,7 +223,7 @@
         <li>200 sons publiés</li>
         <li>20 secondes par son</li>
         <li>300 favoris</li>
-        <li>10 amis : lance tes sons chez eux, par surprise</li>
+        <li>Lance tes sons chez 10 amis, par surprise</li>
         <li>Plus de couleurs pour tes boutons</li>
         <li>Ton pseudo en doré brillant</li>
       </ul>
@@ -234,7 +238,7 @@
         <li>1 000 sons publiés</li>
         <li>60 secondes par son</li>
         <li>2 000 favoris</li>
-        <li>50 amis chez qui lancer tes sons</li>
+        <li>Lance tes sons chez 50 amis</li>
         <li>Ton pseudo en émeraude, encore plus brillant</li>
         <li>Des images animées sur tes boutons</li>
         <li>Des raccourcis clavier dans l'app Windows</li>
@@ -255,6 +259,7 @@
       <li>la voix, la photo ou les informations de quelqu'un sans son accord.</li>
     </ul>
     <p>Un son qui ne respecte pas ces règles peut être retiré. Pour en signaler un, clique sur les trois points sous le son, puis sur « Signaler ce son ».</p>
+    <p>Ces règles valent aussi pour les messages entre amis. Si quelqu'un t'embête, ouvre la conversation, clique sur les trois points, puis sur « Bloquer cette personne ».</p>
   </article>
 </template>
 
@@ -270,6 +275,7 @@
       <li>Ton pseudo et tes sons publics, avec leur image : ils sont visibles par tout le monde. L'effet de ton pseudo montre aussi ta formule.</li>
       <li>Tes sons privés, votes, favoris et dossiers, pour faire fonctionner ta liste. Les autres utilisateurs ne les voient pas.</li>
       <li>Tes propositions de titre ou d'image : seul l'auteur du son les voit, avec ton pseudo.</li>
+      <li>Tes amis, les personnes que tu bloques et vos messages. Sur le site, seuls toi et ton ami les voyez. Ils ne sont pas chiffrés de bout en bout : n'y mets pas de mot de passe ni d'information sensible.</li>
       <li>Le nom de tes appareils connectés, pour lancer un son de l'un à l'autre.</li>
       <li>Tes signalements, pour modérer le site.</li>
       <li>Des informations techniques, comme l'adresse IP, dans les journaux des hébergeurs, pour la sécurité.</li>
@@ -279,7 +285,7 @@
     <h2>Où</h2>
     <p>Les comptes, les sons et les images sont stockés chez Supabase, à Paris. Les pages du site sont hébergées par GitHub, aux États-Unis. Ton navigateur garde ta connexion en mémoire pour t'éviter de te reconnecter ; il n'y a pas d'autre traceur.</p>
     <h2>Combien de temps</h2>
-    <p>Tant que ton compte existe. Quand tu supprimes un son ou ton compte, les données sont effacées du site. Des copies peuvent rester quelque temps dans les sauvegardes et les journaux des hébergeurs.</p>
+    <p>Tant que ton compte existe. Retirer ou bloquer un ami efface votre conversation pour vous deux. Quand tu supprimes un son ou ton compte, les données sont effacées du site. Des copies peuvent rester quelque temps dans les sauvegardes et les journaux des hébergeurs.</p>
     <h2>Tes droits</h2>
     <p>Tu peux supprimer ton compte toi-même : clique sur ton pseudo en haut du site, puis sur « Supprimer mon compte ». Tu peux aussi demander à consulter, corriger ou récupérer tes données, ou t'opposer à leur utilisation. En cas de problème, tu peux saisir la <a href="https://www.cnil.fr">CNIL</a>.</p>
     <p>Si tu as moins de 15 ans, demande l'accord d'un parent avant de créer un compte.</p>
@@ -287,6 +293,6 @@
 </template>
 
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=17"></script>
+<script src="app.js?v=18"></script>
 </body>
 </html>

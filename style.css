@@ -296,8 +296,8 @@ header .premium{margin-left:auto}
 
 /* Formules : plus c'est haut, plus ça brille */
 .plans-title{clear:both;text-align:center}
-.plans{display:grid;grid-template-columns:repeat(3,minmax(0,300px));justify-content:center;align-items:center;gap:26px;padding:22px 0 30px}
-.plan{position:relative;display:flex;flex-direction:column;border-radius:20px;padding:24px;background:var(--paper);min-height:410px}
+.plans{display:grid;grid-template-columns:minmax(0,262px) minmax(0,310px) minmax(0,330px);justify-content:center;align-items:center;gap:26px;padding:22px 0 30px}
+.plan{position:relative;display:flex;flex-direction:column;border-radius:20px;padding:24px;background:var(--paper);min-height:360px}
 .plan.gold{z-index:1}
 .plan{transition:scale .35s cubic-bezier(.2,.8,.3,1)}
 .plan.pick,.plan.pick .btn{cursor:pointer}
@@ -321,11 +321,13 @@ header .premium{margin-left:auto}
 .plan.active{box-shadow:0 0 0 3px var(--red)}
 .plan.gold,.plan.max{overflow:hidden;isolation:isolate}
 .plan.gold::after,.plan.max::after{content:"";position:absolute;z-index:-1;top:-20%;bottom:-20%;left:0;width:42%;background:linear-gradient(100deg,transparent,#ffffffd9,transparent);transform:translateX(-170%) skewX(-18deg);animation:shine 4s ease-in-out infinite}
-.plan.gold{color:#4a2500;min-height:470px;background:linear-gradient(168deg,#fff6b8,#ffe04a 26%,#ffd21f 48%,#f0a400 62%,#ffcf33 78%,#fff0a0);box-shadow:inset 0 0 0 3px #fff6c4,0 6px 26px #b8700080;animation:gold 2.4s ease-in-out infinite alternate}
+.plan.gold{color:#4a2500;min-height:500px;padding:28px;background:linear-gradient(168deg,#fff6b8,#ffe04a 26%,#ffd21f 48%,#f0a400 62%,#ffcf33 78%,#fff0a0);box-shadow:inset 0 0 0 3px #fff6c4,0 6px 26px #b8700080;animation:gold 2.4s ease-in-out infinite alternate}
 .plan.gold .btn{background:#4a2500;color:#ffe27a}
-.plan.max{color:#00301d;min-height:520px;padding-top:32px;background:linear-gradient(160deg,#d6ffe9,#4dffb0 20%,#0fe58a 42%,#00b266 60%,#1ff09a 78%,#c2ffe0);box-shadow:inset 0 0 0 4px #e2fff0,0 0 0 4px #00b266,0 8px 40px #00a35cb3;animation:emerald 1.6s ease-in-out infinite alternate}
+.plan.max{color:#00301d;min-height:590px;padding:32px 28px 28px;background:linear-gradient(160deg,#d6ffe9,#4dffb0 20%,#0fe58a 42%,#00b266 60%,#1ff09a 78%,#c2ffe0);box-shadow:inset 0 0 0 4px #e2fff0,0 0 0 4px #00b266,0 8px 40px #00a35cb3;animation:emerald 1.6s ease-in-out infinite alternate}
 .plan.max::after{animation-duration:2.6s}
-.plan.max .price{font-size:44px}
+.plan.gold .price{font-size:42px}
+.plan.gold .name{font-size:27px}
+.plan.max .price{font-size:46px}
 .plan.max .btn{background:#00301d;color:#5dffb8}
 .plan.gold .on,.plan.max .on{background:#fff;color:inherit}
 .stars i{position:absolute;z-index:-1;width:26px;height:26px;background:#fff;clip-path:polygon(50% 0,59% 41%,100% 50%,59% 59%,50% 100%,41% 59%,0 50%,41% 41%);animation:twinkle 2.2s ease-in-out infinite}
@@ -366,3 +368,62 @@ header .premium{margin-left:auto}
   .nick.is-extra{font-size:14.5px;letter-spacing:0;padding:1px 6px;max-width:100%}
 }
 @media(max-width:350px){.nick.is-extra{font-size:12.5px}#account.is-extra{font-size:18px;padding:0 10px}}
+
+/* Amis */
+#friends{display:grid;grid-template-columns:330px minmax(0,1fr);gap:var(--gap);clear:both;padding-top:14px;align-items:start}
+.add-friend label{margin-bottom:10px}
+#friend-list h2{font-size:20px;margin:24px 0 10px}
+.friend{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-height:52px;padding:8px 12px;border-radius:12px;margin-bottom:6px;background:#ffe3a3;color:var(--ink)!important;text-decoration:none;font-weight:700}
+.friend .nick{margin-right:auto;max-width:100%;overflow-wrap:anywhere}
+.friend .btn{min-height:40px;padding:6px 12px;font-size:14px}
+a.friend:hover{background:#ffd77d}
+a.friend[aria-current]{background:var(--ink);color:var(--yellow)!important}
+.count{background:var(--red);color:#fff;border-radius:99px;min-width:26px;padding:2px 8px;text-align:center;font-size:14px}
+#chat-box{display:flex;flex-direction:column;height:calc(100dvh - 235px);min-height:420px;padding:0;overflow:hidden}
+.nobody{margin:auto!important;padding:24px;text-align:center;font-weight:600}
+.chat-top{display:flex;align-items:center;gap:12px;padding:12px 18px;font-size:18px;font-weight:800;border-bottom:2px solid #ffe3a3}
+.chat-top .ico{margin-left:auto;flex:none}
+.back{display:none;text-decoration:none;font-size:16px}
+#chat{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:18px;display:flex;flex-direction:column;gap:12px}
+#chat .older{align-self:center;margin-bottom:6px}
+.msg{align-self:flex-start;max-width:min(78%,520px)}
+.msg.mine{align-self:flex-end;text-align:right}
+.msg p{margin:0;text-align:left;background:#ffe3a3;border-radius:16px 16px 16px 5px;padding:9px 14px;overflow-wrap:anywhere;white-space:pre-wrap}
+.msg.mine p{background:var(--red);color:#fff;border-radius:16px 16px 5px 16px}
+.msg .pad{width:138px;margin-bottom:14px}
+.msg.mine .pad{margin-left:auto}
+.msg time{font-size:12px;padding:0 4px}
+#chat-form{display:flex;gap:10px;padding:14px 18px;border-top:2px solid #ffe3a3}
+#chat-form input{flex:1;width:0;min-width:0;margin:0}
+#dlg-pick .search{width:100%;background:#fff;box-shadow:inset 0 0 0 2px var(--ink);margin-bottom:12px}
+#dlg-pick .tabs{margin-bottom:22px}
+#dlg-pick .tabs button{flex:1}
+#dlg-pick .grid{grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:22px 16px}
+#dlg-pick .card .btn{margin-top:20px}
+@media(max-width:860px){
+  #friends{grid-template-columns:1fr}
+  #friends:not(.open) #chat-box,#friends.open>section:first-child{display:none}
+  .back{display:inline-block}
+  #chat-box{height:calc(100dvh - 290px);min-height:340px}
+}
+@media(max-width:600px){
+  #chat-form{flex-wrap:wrap;padding:12px}
+  #chat-form .yellow{order:3;width:100%}
+  #chat{padding:14px}
+  #dlg-pick .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+/* Téléphone : APPLICATION monte à côté de PREMIUM pour laisser une ligne entière au menu */
+nav a{white-space:nowrap;position:relative}
+@media(max-width:760px){
+  header nav{order:4;flex:1 1 100%}
+  header .app-link{order:1;margin-left:auto}
+  header .premium{order:2;margin-left:0}
+  nav a.live::after{position:absolute;right:2px;top:4px;margin:0}
+}
+@media(max-width:480px){
+  header .app-link{font-size:12px;padding:8px 7px}
+  header .premium{font-size:15px;padding:7px 12px}
+}
+@media(max-width:400px){nav a{padding:9px 2px}}
+@media(max-width:385px){.logo{font-size:17px}header .app-link{font-size:11px;padding:8px 5px}header .premium{font-size:13px;padding:7px 9px}nav a{font-size:13px}}

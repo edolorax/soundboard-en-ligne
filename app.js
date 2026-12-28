@@ -49,6 +49,9 @@ function explain(e) {
   const m = String(e?.message || e);
   if (/limite_50/.test(m)) return full();
   if (/limite_favoris/.test(m)) return `Tu as déjà ${limits().favoris} favoris, c'est le maximum de ta formule. Retires-en un pour ajouter celui-ci.`;
+  const known = { ami_inconnu: 'Aucun compte trouvé avec ce pseudo.', ami_soi: "C'est ton propre pseudo.", ami_deja: 'Vous êtes déjà amis, ou ta demande attend une réponse.', ami_bloque: "Tu as bloqué cette personne. Débloque-la d'abord.", ami_limite: "Tu as trop d'amis ou de demandes en attente.", message_trop: 'Doucement ! Attends quelques secondes.' };
+  for (const k in known) if (m.includes(k)) return known[k];
+  if (/row-level security/.test(m) && /"messages"/.test(m)) return "Impossible d'envoyer : vous n'êtes plus amis, ou ce son n'est plus public.";
   if (/invalid login/i.test(m)) return 'E-mail ou mot de passe incorrect.';
   if (/not confirmed/i.test(m)) return "Confirme d'abord ton adresse avec le lien reçu par e-mail.";
   if (/already registered/i.test(m)) return 'Un compte existe déjà avec cet e-mail.';
@@ -279,12 +282,16 @@ async function loadDevices() {
   keepAwake(); refreshOutput();
 }
 const tellDevices = () => { if (lineUp) line.send({ type: 'broadcast', event: 'devices', payload: {} }); };
+// Rattrape ce qui est arrivé pendant une coupure ou quand la page était cachée.
+const catchUp = () => { if (me) loadFriends().then(() => chatWith && $('#chat') && loadChat()).catch(console.error); };
 async function connectLine() {
   if (line) { db.removeChannel(line); line = null; }
   lineUp = false; devices = []; online = new Set();
-  if (!me) { keepAwake(); return; }
+  if (!me) { keepAwake(); loadFriends(); return; }
   const l = line = db.channel('user:' + me.id, { config: { private: true, broadcast: { self: false }, presence: { key: DEVICE } } });
   l.on('broadcast', { event: 'devices' }, () => loadDevices().catch(console.error))
+    .on('broadcast', { event: 'amis' }, () => loadFriends().then(() => { if (chatWith && !realFriends().some(f => f.id === chatWith)) location.hash = '#/amis'; }).catch(console.error))
+    .on('broadcast', { event: 'message' }, ({ payload }) => onMessage(payload).catch(console.error))
     .on('broadcast', { event: 'play' }, ({ payload }) => {
       if (payload.from === DEVICE || !player || !payload.to?.includes(DEVICE)) return;
       play(payload.sound);
@@ -308,7 +315,7 @@ async function connectLine() {
     .subscribe(status => {
       if (l !== line) return;
       lineUp = status === 'SUBSCRIBED';
-      if (lineUp) { l.track({}); loadDevices().catch(console.error); }
+      if (lineUp) { l.track({}); loadDevices().catch(console.error); catchUp(); }
     });
   await loadDevices();
 }
@@ -612,10 +619,14 @@ function fillPad(pad, { color, text, img, layout }) {
   Object.assign(b.style, { left: L.t.x + '%', top: L.t.y + '%', color: INKS[L.t.c], transform: `translate(-50%,-50%) rotate(${L.t.r}deg) scale(${L.t.w / 100},${L.t.h / 100})` });
   return pad;
 }
-function soundCard(s) {
+function soundPad(s) {
   const pad = fillPad(pressable(el('button', { class: 'pad', type: 'button', 'data-id': s.id, onpointerenter: () => ctx && load(s).catch(() => {}) }), s), { color: s.color, text: s.title, img: imageOf(s), layout: s.layout });
   if (playing.has(s.id)) pad.classList.add('playing');
   pad.append(el('span', { class: 'time' }, fr(s.duration_ms / 1000) + ' s'));
+  return pad;
+}
+function soundCard(s) {
+  const pad = soundPad(s);
   const up = icon('up', 'Pour', () => vote(1), votes.get(s.id) === 1);
   const down = icon('down', 'Contre', () => vote(-1), votes.get(s.id) === -1);
   const score = el('output', { 'aria-label': 'Score' }, String(s.score));
@@ -662,9 +673,11 @@ let sort = 'top', query = '', tab = 'tout', run = 0;
 async function render() {
   const mine = ++run, [, page, id] = location.hash.split('/');
   const text = page && $('#page-' + CSS.escape(page));
-  const cur = page === 'liste' || page === 'dossier' ? 'liste' : page === 'signalements' && admin ? page : ['app', 'sortie', 'premium'].includes(page) ? page : text ? 'texte' : 'accueil';
+  const cur = page === 'liste' || page === 'dossier' ? 'liste' : page === 'signalements' && admin ? page : ['app', 'sortie', 'premium', 'amis'].includes(page) ? page : text ? 'texte' : 'accueil';
   $$('[data-nav]').forEach(a => a.dataset.nav === cur ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const stale = () => mine !== run;
+  $('#add').hidden = cur !== 'accueil';
+  if (cur !== 'amis') chatWith = null;
   // Ma liste s'affiche seule, sans l'en-tête du site.
   document.body.classList.toggle('solo', cur === 'liste' && !!me);
   try {
@@ -672,6 +685,10 @@ async function render() {
     else if (cur === 'sortie') { outputPage(); if (window.SoundboardDesktop && !mic.cables.length) listAudio().then(() => mic.cables.length && refreshOutput()).catch(() => {}); }
     else if (cur === 'signalements') await reportsPage(stale);
     else if (cur === 'accueil') await home(stale);
+    else if (cur === 'amis') {
+      if (me) await friendsPage(id, stale);
+      else main.replaceChildren(empty('Retrouve tes amis', 'Crée un compte pour ajouter tes amis, leur écrire et leur envoyer des sons.', 'Créer un compte', () => openAuth('signup')));
+    }
     else if (!me) main.replaceChildren(empty('Ta liste à toi', 'Crée un compte pour garder tes sons préférés, ajouter les tiens et les ranger dans des dossiers.', 'Créer un compte', () => openAuth('signup')));
     else if (page === 'dossier') await folderPage(id, stale);
     else await listPage(stale);
@@ -800,6 +817,7 @@ function openMore(s, star) {
   body.replaceChildren(
     el('button', { class: 'btn yellow wide edit on-tel', type: 'button', onclick: () => { $('#dlg-more').close(); star.click(); } }, favs.has(s.id) ? 'Retirer des favoris' : 'Mettre en favori'),
     el('button', { class: 'btn yellow wide edit', type: 'button', onclick: () => downloadSound(s) }, 'Télécharger le son'),
+    me && s.is_public ? el('button', { class: 'btn yellow wide edit', type: 'button', onclick: () => sendToFriend(s) }, 'Envoyer à un ami') : '',
     me?.id === s.user_id ? el('button', { class: 'btn yellow wide edit', type: 'button', onclick: () => { $('#dlg-more').close(); editSound(s); } }, 'Modifier ce son') : '',
     ...folders.map(f => {
       const state = el('span'), row = el('button', { class: 'row', type: 'button', onclick: async () => {
@@ -838,6 +856,201 @@ async function removeSound(s) {
     check(await db.from('sounds').delete().eq('id', s.id));
     stop(s.id); toast('Son supprimé.'); return true;
   } catch (e) { toast(explain(e)); return false; }
+}
+
+/* ---------- Amis ----------
+   Seuls deux amis peuvent s'écrire ; la base l'impose et prévient les appareils en direct. */
+let friends = [], blocked = [], unread = new Map(), chatWith = null, chatFirst = null, chatLast = 0, chatJob = Promise.resolve();
+const realFriends = () => friends.filter(f => f.accepted);
+async function loadFriends() {
+  const who = me;
+  if (!who) { friends = []; blocked = []; unread = new Map(); showUnread(); return; }
+  const [f, b, u] = await Promise.all([
+    db.from('friendships').select('sender,accepted,a:profiles!friendships_sender_fkey(id,username,plan),b:profiles!friendships_receiver_fkey(id,username,plan)').then(check),
+    db.from('blocks').select('who:profiles!blocks_blocked_fkey(id,username)').then(check),
+    every(() => db.from('messages').select('sender').eq('receiver', who.id).is('read_at', null).order('id')),
+  ]);
+  if (who !== me) return;
+  friends = f.map(x => ({ ...(x.a.id === who.id ? x.b : x.a), accepted: x.accepted, asked: x.sender === who.id }))
+    .sort((x, y) => x.username.localeCompare(y.username, 'fr'));
+  blocked = b.map(x => x.who);
+  unread = new Map();
+  u.forEach(x => unread.set(x.sender, (unread.get(x.sender) || 0) + 1));
+  showUnread(); paintFriends();
+}
+function showUnread() {
+  $('[data-nav=amis]').classList.toggle('live', unread.size > 0 || friends.some(f => !f.accepted && !f.asked));
+}
+async function onMessage({ sender, receiver }) {
+  if (!me) return;
+  const other = sender === me.id ? receiver : sender;
+  if (chatWith === other && $('#chat') && !document.hidden) return loadChat();
+  await loadFriends();
+  if (sender !== me.id) toast(`Nouveau message de ${friends.find(f => f.id === sender)?.username || 'un ami'}.`);
+}
+const act = run => async e => {
+  const b = e.currentTarget; b.disabled = true;
+  try { await run(); await loadFriends(); } catch (x) { toast(explain(x)); }
+  b.disabled = false;
+};
+const dropFriend = id => db.from('friendships').delete().or(`sender.eq.${id},receiver.eq.${id}`).then(check);
+
+async function friendsPage(id, stale) {
+  const isId = /^[0-9a-f-]{36}$/.test(id || '');
+  if (!$('#friends')) {
+    const form = el('form', { class: 'add-friend' },
+      el('label', {}, 'Ajouter un ami', el('input', { name: 'pseudo', placeholder: 'Son pseudo', maxlength: 20, required: '', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' })),
+      el('p', { class: 'error', role: 'alert' }), el('button', { class: 'btn red wide' }, 'Envoyer la demande'));
+    onSubmit(form, async f => {
+      const r = check(await db.rpc('ask_friend', { name: f.pseudo.value.trim() }));
+      f.reset(); toast(r === 'ami' ? 'Vous êtes maintenant amis.' : 'Demande envoyée.');
+      await loadFriends();
+    });
+    main.replaceChildren(el('h1', { class: 'page-title' }, 'Amis'),
+      el('div', { id: 'friends' }, el('section', { class: 'panel' }, form, el('div', { id: 'friend-list' })), el('section', { id: 'chat-box', class: 'panel' })));
+  }
+  await loadFriends();
+  if (stale()) return;
+  const f = isId && realFriends().find(x => x.id === id);
+  if (isId && !f) { location.replace('#/amis'); return; }
+  openChat(f || null);
+}
+function paintFriends() {
+  const box = $('#friend-list');
+  if (!box) return;
+  const line = (f, ...more) => el('div', { class: 'friend' }, nick(f), ...more);
+  const small = (text, run, red) => el('button', { class: 'btn ' + (red ? 'red' : 'ghost-dark'), type: 'button', onclick: act(run) }, text);
+  const group = (title, list, make) => list.length ? [el('h2', {}, title), ...list.map(make)] : [];
+  const got = friends.filter(f => !f.accepted && !f.asked), sent = friends.filter(f => !f.accepted && f.asked), ok = realFriends();
+  box.replaceChildren(
+    ...group('Demandes reçues', got, f => line(f, small('Accepter', async () => check(await db.rpc('accept_friend', { other: f.id })), true), small('Refuser', () => dropFriend(f.id)),
+      el('button', { class: 'link', type: 'button', onclick: act(() => block(f)) }, 'Bloquer'))),
+    ...group('Tes amis', ok, f => {
+      const n = unread.get(f.id);
+      return el('a', { class: 'friend', href: '#/amis/' + f.id, 'aria-current': chatWith === f.id ? 'true' : null }, nick(f), n ? el('b', { class: 'count', 'aria-label': n + ' non lus' }, n > 99 ? '99+' : String(n)) : '');
+    }),
+    ...group('Demandes envoyées', sent, f => line(f, small('Annuler', () => dropFriend(f.id)))),
+    ...group('Bloqués', blocked, f => line(f, small('Débloquer', async () => check(await db.from('blocks').delete().eq('user_id', me.id).eq('blocked', f.id))))),
+    ok.length || got.length || sent.length ? '' : el('p', {}, "Tu n'as pas encore d'ami. Entre le pseudo de quelqu'un pour lui envoyer une demande."));
+}
+async function block(f) {
+  if (!confirm(`Bloquer ${f.username} ? Vos messages seront effacés, et cette personne ne pourra plus te demander en ami.`)) return;
+  check(await db.rpc('block_user', { other: f.id }));
+  if (chatWith === f.id) location.hash = '#/amis';
+}
+
+function openChat(f) {
+  const box = $('#chat-box');
+  $('#friends').classList.toggle('open', !!f);
+  if (f && chatWith === f.id && $('#chat')) { paintFriends(); return; }
+  chatWith = f?.id || null; chatFirst = null; chatLast = 0;
+  paintFriends();
+  if (!f) { box.replaceChildren(el('p', { class: 'nobody' }, realFriends().length ? 'Choisis un ami pour lui écrire ou lui envoyer un son.' : 'Tes conversations apparaîtront ici.')); return; }
+  const form = el('form', { id: 'chat-form' },
+    el('button', { class: 'btn yellow', type: 'button', onclick: () => pickSound(f) }, 'Envoyer un son'),
+    el('input', { name: 'body', 'aria-label': 'Ton message', placeholder: 'Ton message', maxlength: 500, autocomplete: 'off' }),
+    el('button', { class: 'btn red' }, 'Envoyer'));
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const input = form.elements.body, body = input.value.trim();
+    if (!body || form.busy) return;
+    form.busy = true; input.value = '';
+    try { await sendMessage(f, { body }); } catch (x) { if (!input.value) input.value = body; toast(explain(x)); }
+    form.busy = false;
+  });
+  box.replaceChildren(
+    el('div', { class: 'chat-top' }, el('a', { class: 'btn ghost-dark back', href: '#/amis' }, 'Retour'), nick(f), icon('more', "Plus d'options", () => friendMenu(f))),
+    el('div', { id: 'chat', role: 'log', tabindex: 0, 'aria-label': 'Messages avec ' + f.username }), form);
+  loadChat().catch(e => toast(explain(e)));
+}
+function friendMenu(f) {
+  const close = run => async () => { $('#dlg-more').close(); try { await run(); } catch (e) { toast(explain(e)); } };
+  $('#more-title').textContent = f.username;
+  $('#more-body').replaceChildren(
+    el('button', { class: 'btn red wide', type: 'button', onclick: close(async () => {
+      if (!confirm(`Retirer ${f.username} de tes amis ? Vos messages seront effacés pour vous deux.`)) return;
+      await dropFriend(f.id); location.hash = '#/amis';
+    }) }, 'Retirer de mes amis'),
+    el('button', { class: 'link danger', type: 'button', onclick: close(() => block(f)) }, 'Bloquer cette personne'));
+  $('#dlg-more').showModal();
+}
+async function sendMessage(f, row) {
+  check(await db.from('messages').insert({ receiver: f.id, ...row }));
+  if (chatWith === f.id && $('#chat')) await loadChat();
+}
+const STEP = 40;
+const chatQuery = id => db.from('messages').select(`id,sender,body,created_at,sound:sounds(${COLS})`)
+  .or(`and(sender.eq.${me.id},receiver.eq.${id}),and(sender.eq.${id},receiver.eq.${me.id})`);
+// Une demande à la fois, pour ne jamais afficher deux fois le même message.
+function loadChat(older = false) {
+  const run = async () => {
+    const id = chatWith, box = $('#chat');
+    if (!id || !box || !me) return;
+    const first = !chatLast;
+    let q = chatQuery(id);
+    if (older) q = q.lt('id', chatFirst); else if (!first) q = q.gt('id', chatLast);
+    const list = check(await (first || older ? q.order('id', { ascending: false }).limit(STEP) : q.order('id').limit(200)));
+    if (id !== chatWith || box !== $('#chat')) return;
+    if (first || older) list.reverse();
+    const low = box.scrollHeight - box.scrollTop - box.clientHeight < 80, height = box.scrollHeight, top = box.scrollTop;
+    const rows = list.map(bubble);
+    if (older) { $('.older', box)?.remove(); box.prepend(...rows); } else { if (list.length) $('.nobody', box)?.remove(); box.append(...rows); }
+    if (list.length) { if (older || first) chatFirst = list[0].id; if (!older) chatLast = list.at(-1).id; }
+    if ((first || older) && list.length === STEP) box.prepend(el('button', { class: 'btn yellow older', type: 'button', onclick: e => { e.currentTarget.disabled = true; loadChat(true).catch(x => toast(explain(x))); } }, 'Messages plus anciens'));
+    if (first && !list.length) box.replaceChildren(el('p', { class: 'nobody' }, 'Aucun message pour le moment. Écris le premier !'));
+    if (older) box.scrollTop = top + box.scrollHeight - height;
+    else if (first || low || list.at(-1)?.sender === me.id) box.scrollTop = box.scrollHeight;
+    if (!older && !document.hidden && (unread.has(id) || list.some(m => m.sender === id))) {
+      check(await db.rpc('read_messages', { other: id }));
+      unread.delete(id); showUnread(); paintFriends();
+    }
+  };
+  return chatJob = chatJob.catch(() => {}).then(run);
+}
+function bubble(m) {
+  const d = new Date(m.created_at), today = d.toDateString() === new Date().toDateString();
+  return el('div', { class: 'msg' + (m.sender === me.id ? ' mine' : '') },
+    m.body ? el('p', {}, m.body) : m.sound ? soundPad(m.sound) : el('p', {}, "Ce son n'est plus disponible."),
+    el('time', { datetime: m.created_at }, d.toLocaleString('fr-FR', today ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })));
+}
+
+/* Choisir un son à envoyer : seulement des sons publics, que l'autre peut entendre. */
+function pickSound(f) {
+  let from = favs.size ? 'favoris' : 'tous', text = '', turn = 0, timer;
+  const grid = el('div', { class: 'grid' }), bar = el('div'), dlg = $('#dlg-pick');
+  async function show() {
+    const mine = ++turn;
+    bar.replaceChildren(tabs([['favoris', 'Favoris'], ['miens', 'Mes créations'], ['tous', 'Tous']], from, k => { from = k; show(); }));
+    try {
+      const like = '%' + text.replace(/[\\%_]/g, '\\$&') + '%';
+      let q = from === 'favoris' ? db.from('favorites').select(`created_at,sounds!inner(${COLS})`).eq('sounds.is_public', true) : db.from('sounds').select(COLS).eq('is_public', true);
+      if (from === 'miens') q = q.eq('user_id', me.id);
+      if (text) q = q.ilike(from === 'favoris' ? 'sounds.title' : 'title', like);
+      if (from === 'tous') q = q.order('score', { ascending: false });
+      const list = check(await q.order('created_at', { ascending: false }).limit(PAGE)).map(x => x.sounds || x);
+      if (mine !== turn) return;
+      grid.replaceChildren(...list.map(s => el('div', { class: 'card' }, soundPad(s), el('button', { class: 'btn red wide', type: 'button', onclick: async e => {
+        const b = e.currentTarget; b.disabled = true;
+        try { await sendMessage(f, { sound_id: s.id }); dlg.close(); toast('Son envoyé.'); } catch (x) { b.disabled = false; toast(explain(x)); }
+      } }, 'Envoyer'))));
+      if (!list.length) grid.replaceChildren(el('p', {}, text ? 'Aucun son trouvé.' : 'Aucun son public ici.'));
+    } catch (e) { if (mine === turn) grid.replaceChildren(el('p', {}, explain(e))); }
+  }
+  $('#pick-body').replaceChildren(el('input', { class: 'search', type: 'search', placeholder: 'Chercher un son', 'aria-label': 'Chercher un son', oninput: e => { text = e.target.value.trim(); clearTimeout(timer); timer = setTimeout(show, 250); } }), bar, grid);
+  show(); dlg.showModal();
+}
+async function sendToFriend(s) {
+  $('#more-title').textContent = 'Envoyer à un ami';
+  $('#more-body').replaceChildren();
+  try { await loadFriends(); } catch (e) { $('#dlg-more').close(); toast(explain(e)); return; }
+  $('#more-body').replaceChildren(...(realFriends().length ? realFriends().map(f => {
+    const state = el('span', {}, 'Envoyer');
+    const row = el('button', { class: 'row', type: 'button', onclick: async () => {
+      row.disabled = true;
+      try { await sendMessage(f, { sound_id: s.id }); row.setAttribute('aria-pressed', 'true'); state.textContent = 'Envoyé'; } catch (e) { row.disabled = false; toast(explain(e)); }
+    } }, f.username, state);
+    return row;
+  }) : [el('p', {}, "Tu n'as pas encore d'ami."), el('button', { class: 'btn red wide', type: 'button', onclick: () => { $('#dlg-more').close(); location.hash = '#/amis'; } }, 'Ajouter un ami')]));
 }
 
 /* ---------- Propositions ----------
@@ -1340,14 +1553,14 @@ $('#account').addEventListener('click', () => {
 });
 if (/error_description=/.test(location.hash)) { toast('Ce lien a expiré ou a déjà servi. Demandes-en un nouveau.'); history.replaceState(null, '', location.pathname); }
 navigator.mediaDevices?.addEventListener?.('devicechange', async () => { if (mic.on) { await listAudio(); refreshOutput(); } });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && me) loadDevices().catch(console.error); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && me) { loadDevices().catch(console.error); catchUp(); } });
 addEventListener('hashchange', () => { $$('dialog[open]').forEach(d => (d.id === 'dlg-auth' && authMode === 'reset') || d.close()); render(); });
 // Une page ou une app laissée ouverte garderait l'ancien code : elle se recharge quand une nouvelle version sort,
 // mais jamais pendant un son, l'envoi dans le micro ou une fenêtre ouverte.
 const versionIn = text => /app\.js\?v=(\d+)/.exec(text)?.[1];
 const VERSION = versionIn($('script[src*="app.js"]').src);
 let newer = false;
-const idle = () => !playing.size && !presses.size && !mic.on && !micBusy && !$('dialog[open]');
+const idle = () => !playing.size && !presses.size && !mic.on && !micBusy && !$('dialog[open]') && !$('#chat-form')?.elements.body.value;
 function refresh() {
   if (!newer || !idle() || store('sb-maj') === newer) return;
   store('sb-maj', newer); // une seule tentative par version
