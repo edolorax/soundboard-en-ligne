@@ -687,3 +687,47 @@ nav a.live::after{position:absolute;right:3px;top:5px;margin:0}
 @media(max-width:760px){.under .search{width:100%}}
 @media(max-width:385px){body .with-time .nick.is-extra{font-size:9.5px;letter-spacing:0;padding:1px 3px}.with-time .time{font-size:9px}#account.is-extra{font-size:19px;padding:0 10px}}
 @media(max-width:350px){body .with-time .nick.is-extra{font-size:8.5px;padding:1px 2px;-webkit-text-stroke-width:.2px}#account.is-extra{font-size:17px}}
+
+/* En-tête : tout sur une seule ligne dès qu'il y a la place, les boutons rétrécissent ensemble */
+@media(min-width:1101px) and (max-width:1420px){
+  header{flex-wrap:nowrap;column-gap:clamp(6px,1.2vw,18px)}
+  header .logo{font-size:clamp(20px,1.9vw,26px);white-space:nowrap}
+  nav{gap:0}
+  nav a{font-size:clamp(13.5px,1.16vw,16px);padding-left:clamp(5px,.65vw,10px);padding-right:clamp(5px,.65vw,10px)}
+  header .app-link{font-size:clamp(14px,1.25vw,17px);padding:0 clamp(8px,.9vw,12px);margin:0}
+  header .podium-link{font-size:clamp(13.5px,1.16vw,16px);padding:0 clamp(4px,.7vw,12px)}
+  header .premium{font-size:clamp(16px,1.45vw,20px);padding:0 clamp(10px,1.3vw,18px);flex:none}
+}
+@media(min-width:481px) and (max-width:640px){header{column-gap:8px}header .logo{font-size:18px}header .app-link{font-size:12.5px;padding:8px}header .premium{font-size:15px;padding:7px 12px}header .podium-link{font-size:14px;padding:7px 4px}}
+
+/* Couleurs Premium */
+.c-rose{--face:#ff6fae;--edge:#b52a69;--text:#3a0b06}
+.c-violet{--face:#7b3fe4;--edge:#4b1fa0;--text:#fff}
+.c-bleu{--face:#1f5fe0;--edge:#123a91;--text:#fff}
+.c-ciel{--face:#6cc9ff;--edge:#2b86bd;--text:#0b2440}
+.c-turquoise{--face:#14c8b4;--edge:#0a8376;--text:#06302b}
+.c-vert{--face:#138a3a;--edge:#0a5723;--text:#fff}
+.c-citron{--face:#c8f03c;--edge:#86a613;--text:#243000}
+.c-noir{--face:#1d1a1a;--edge:#000;--text:#ffcb2e}
+.c-gris{--face:#d5dbe3;--edge:#8b96a5;--text:#20262e}
+.c-chocolat{--face:#6b3a1e;--edge:#3f1f0d;--text:#fff4d9}
+.colors .more-colors{margin-top:16px}
+.colors small{display:block;margin-top:14px}
+.locked input:disabled{cursor:not-allowed}
+.locked input:disabled + span{opacity:.45}
+
+/* Chez un ami */
+#toast button{margin-left:14px;border:2px solid var(--yellow);border-radius:9px;background:none;color:var(--yellow);font-weight:800;padding:5px 12px}
+#more-body .friend{margin:0;flex-wrap:nowrap}
+#more-body .friend .nick{min-width:0}
+#more-body .friend .btn{flex:none;padding:8px 12px}
+#more-body .friend .btn[aria-pressed=true]{background:var(--ink);color:var(--yellow)}
+#dlg-pick .card>.btn + .btn{margin-top:8px}
+.add-friend small{display:block;margin:0 0 12px}
+
+/* Raccourcis clavier */
+.key-box{display:grid;place-items:center;min-height:84px;border:3px dashed var(--ink);border-radius:14px;background:#fff;font-size:26px;font-weight:900}
+kbd{flex:none;background:var(--ink);color:var(--yellow);border-radius:8px;padding:5px 10px;font:800 14px Figtree,sans-serif}
+.dev kbd + span{flex:1;min-width:0;font-weight:700;overflow-wrap:anywhere}
+#toast{inset:auto auto 24px 50%;margin:0;border:0;width:max-content;overflow:visible}
+@media(min-width:900px){.outs{grid-template-columns:repeat(auto-fit,minmax(420px,1fr))}}

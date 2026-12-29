@@ -1,6 +1,6 @@
 'use strict';
 // Affiche le site dans une app : mêmes comptes, mêmes sons.
-const { app, BrowserWindow, Menu, Tray, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, shell } = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -67,6 +67,18 @@ ipcMain.handle('demarrage', (e, on) => {
   return startup();
 });
 
+// Raccourcis clavier choisis sur le site : ils marchent même quand une autre fenêtre est devant.
+// Seules les touches qui n'empêchent pas d'écrire sont acceptées. Renvoie celles que Windows refuse.
+const KEY = /^((Control|Alt|Shift)\+)*(F([1-9]|1[01])|num[0-9])$|^(?=.*(Control|Alt)\+)((Control|Alt|Shift)\+)+[A-Z0-9]$/;
+ipcMain.handle('raccourcis', (e, keys) => {
+  if (!fromSite(e) || !Array.isArray(keys)) return [];
+  globalShortcut.unregisterAll();
+  return keys.slice(0, 200).filter(k => {
+    if (typeof k !== 'string' || !KEY.test(k)) return true;
+    try { return !globalShortcut.register(k, () => win.webContents.send('raccourci', k)); } catch { return true; }
+  });
+});
+
 // Lance l'installateur officiel de VB-CABLE, fourni avec l'app. Windows demande l'accord de l'utilisateur.
 let installing = null;
 ipcMain.handle('installer-cable', e => {
@@ -85,6 +97,7 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', show);
   app.on('before-quit', () => { quitting = true; });
+  app.on('will-quit', () => globalShortcut.unregisterAll());
   app.on('window-all-closed', () => app.quit());
   app.whenReady().then(() => { Menu.setApplicationMenu(null); createTray(); createWindow(process.argv.includes(BACKGROUND)); });
 }

@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Soundboard En Ligne</title>
-<meta name="description" content="Clique, ça fait du bruit. Écoute, vote et publie des sons de 10 secondes maximum.">
+<meta name="description" content="Clique, ça fait du bruit. Écoute, vote et publie tes sons.">
 <meta name="theme-color" content="#d92316">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect y='4' width='32' height='28' rx='7' fill='%238f150d'/%3E%3Crect width='32' height='28' rx='7' fill='%23ff7a1a'/%3E%3C/svg%3E">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="apple-mobile-web-app-title" content="Soundboard">
 <link rel="preload" href="fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=23">
+<link rel="stylesheet" href="style.css?v=24">
 </head>
 <body>
 <header>
@@ -79,7 +79,7 @@
     <div id="trim" hidden>
       <p id="trim-out"></p>
       <canvas id="wave" height="96" aria-hidden="true"></canvas>
-      <small>Tire les deux poignées pour couper le début et la fin. 10 secondes maximum.</small>
+      <small>Tire les deux poignées pour couper le début et la fin. <span id="trim-max"></span></small>
       <label id="slide">Se déplacer dans le fichier <input name="start" type="range" min="0" step="0.01" value="0"></label>
       <div class="fine">
         <button type="button" data-of="A" data-step="-0.1" aria-label="Début : reculer de 0,1 seconde">−0,1</button>
@@ -160,7 +160,7 @@
 
 <dialog id="dlg-pick" aria-labelledby="pick-title">
   <button type="button" class="close" aria-label="Fermer">×</button>
-  <h2 id="pick-title">Envoyer un son</h2>
+  <h2 id="pick-title">Choisir un son</h2>
   <div id="pick-body"></div>
 </dialog>
 
@@ -233,7 +233,7 @@
         <li>20 secondes par son</li>
         <li>300 favoris</li>
         <li>Lance tes sons chez 10 amis, par surprise</li>
-        <li>Plus de couleurs pour tes boutons</li>
+        <li>16 couleurs de boutons</li>
         <li>Ton pseudo en doré brillant</li>
       </ul>
       <button class="btn" type="button" disabled>Bientôt disponible</button>
@@ -268,14 +268,14 @@
       <li>la voix, la photo ou les informations de quelqu'un sans son accord.</li>
     </ul>
     <p>Un son qui ne respecte pas ces règles peut être retiré. Pour en signaler un, clique sur les trois points sous le son, puis sur « Signaler ce son ».</p>
-    <p>Ces règles valent aussi pour les messages entre amis. Si quelqu'un t'embête, ouvre la conversation, clique sur les trois points, puis sur « Bloquer cette personne ».</p>
+    <p>Ces règles valent aussi pour les messages et les sons lancés entre amis. Si quelqu'un t'embête, ouvre la conversation, clique sur les trois points, puis sur « Bloquer cette personne ». Au même endroit, tu peux seulement couper ses sons surprise.</p>
   </article>
 </template>
 
 <template id="page-confidentialite">
   <article class="text">
     <h1>Confidentialité</h1>
-    <p>Dernière mise à jour : 28 décembre 2026. Pas de publicité, pas de suivi, et tes données ne sont pas vendues.</p>
+    <p>Dernière mise à jour : 29 décembre 2026. Pas de publicité, pas de suivi, et tes données ne sont pas vendues.</p>
     <h2>Qui s'en occupe</h2>
     <p>Le site est géré par edolorax. Pour toute question ou demande, <a href="https://github.com/edolorax/soundboard-en-ligne/issues">écris un message sur GitHub</a>. Ces messages sont publics : n'y mets pas d'information personnelle.</p>
     <h2>Ce qui est enregistré</h2>
@@ -284,6 +284,7 @@
       <li>Ton pseudo et tes sons publics, avec leur image : ils sont visibles par tout le monde. L'effet de ton pseudo montre aussi ta formule. Le podium classe les comptes selon les votes et le nombre de sons publics.</li>
       <li>Tes sons privés, votes, favoris et dossiers, pour faire fonctionner ta liste. Les autres utilisateurs ne les voient pas.</li>
       <li>Tes propositions de titre ou d'image : seul l'auteur du son les voit, avec ton pseudo.</li>
+      <li>Les amis chez qui tu lances des sons, et l'heure du dernier lancement, pour respecter les limites des formules.</li>
       <li>Tes amis, les personnes que tu bloques et vos messages. Sur le site, seuls toi et ton ami les voyez. Ils ne sont pas chiffrés de bout en bout : n'y mets pas de mot de passe ni d'information sensible.</li>
       <li>Le nom de tes appareils connectés, pour lancer un son de l'un à l'autre.</li>
       <li>Tes signalements, pour modérer le site.</li>
@@ -302,6 +303,6 @@
 </template>
 
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=23"></script>
+<script src="app.js?v=24"></script>
 </body>
 </html>

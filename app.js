@@ -2,11 +2,12 @@
 // Clé publique : elle est faite pour être visible. La sécurité est dans les règles de la base.
 const db = supabase.createClient('https://pxjilinacxctuqxprtzv.supabase.co', 'sb_publishable_GlyebdDIpL6--F4wZXYrAg_3_82eARV',
   { realtime: { worker: true } }); // la connexion reste active quand la page est en arrière-plan
-const MAX = 10, RATE = 44100, PAGE = 48;
+const MAX = 60, RATE = 44100, PAGE = 48;
 // Les mêmes limites sont imposées par la base.
-const PLANS = { gratuit: { nom: 'Gratuit', sons: 50, favoris: 100 }, premium: { nom: 'Premium', sons: 200, favoris: 300 }, extra: { nom: 'Extra', sons: 1000, favoris: 2000 } };
+const PLANS = { gratuit: { nom: 'Gratuit', sons: 50, favoris: 100, secondes: 10, chez: 0 }, premium: { nom: 'Premium', sons: 200, favoris: 300, secondes: 20, chez: 10 }, extra: { nom: 'Extra', sons: 1000, favoris: 2000, secondes: 60, chez: 50 } };
 const limits = () => PLANS[me?.plan] || PLANS.gratuit;
 const COLORS = ['rouge', 'orange', 'jaune', 'brique', 'corail', 'creme'];
+const MORE = ['rose', 'violet', 'bleu', 'ciel', 'turquoise', 'vert', 'citron', 'noir', 'gris', 'chocolat']; // Premium et Extra
 const COLS = 'id,user_id,title,color,audio_path,image_path,duration_ms,is_public,score,layout,created_at,author:profiles!sounds_user_id_fkey(username,plan,grade)';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -35,9 +36,11 @@ function icon(name, label, onclick, pressed) {
   return b;
 }
 let toastTimer;
-function toast(msg) {
-  const t = $('#toast'); t.textContent = msg; t.classList.add('on');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 4000);
+function toast(msg, ...more) {
+  const t = $('#toast'); t.replaceChildren(msg, ...more);
+  if (t.showPopover) { t.popover = 'manual'; if (t.matches(':popover-open')) t.hidePopover(); t.showPopover(); } // devant les fenêtres ouvertes
+  t.classList.add('on');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), more.length ? 7000 : 4000);
 }
 const check = r => { if (r.error) throw r.error; return r.data; };
 // La base rend 1 000 lignes au plus par demande.
@@ -50,7 +53,10 @@ function explain(e) {
   const m = String(e?.message || e);
   if (/limite_50/.test(m)) return full();
   if (/limite_favoris/.test(m)) return `Tu as déjà ${limits().favoris} favoris, c'est le maximum de ta formule. Retires-en un pour ajouter celui-ci.`;
-  const known = { ami_inconnu: 'Aucun compte trouvé avec ce pseudo.', ami_soi: "C'est ton propre pseudo.", ami_deja: 'Vous êtes déjà amis, ou ta demande attend une réponse.', ami_bloque: "Tu as bloqué cette personne. Débloque-la d'abord.", ami_limite: "Tu as trop d'amis ou de demandes en attente.", message_trop: 'Doucement ! Attends quelques secondes.' };
+  const known = { ami_inconnu: 'Aucun compte trouvé avec ce pseudo.', ami_soi: "C'est ton propre pseudo.", ami_deja: 'Vous êtes déjà amis, ou ta demande attend une réponse.', ami_bloque: "Tu as bloqué cette personne. Débloque-la d'abord.", ami_limite: "Tu as trop d'amis ou de demandes en attente.", message_trop: 'Doucement ! Attends quelques secondes.',
+    limite_duree: `Ce son est trop long : ${limits().secondes} secondes maximum avec ta formule.`, couleur_formule: 'Cette couleur est réservée aux formules Premium et Extra.', image_formule: 'Les images animées sont réservées à la formule Extra.',
+    lancer_formule: 'Lancer un son chez un ami demande la formule Premium ou Extra.', lancer_ami: "Vous n'êtes plus amis.", lancer_coupe: 'Cette personne ne reçoit pas tes sons surprise pour le moment.', lancer_son: "Ce son n'est plus public.",
+    lancer_places: `Tu lances déjà tes sons chez ${limits().chez} amis, c'est le maximum de ta formule. Libère une place depuis la conversation d'un ami, avec les trois points.`, lancer_vite: 'Doucement ! Attends deux secondes.' };
   for (const k in known) if (m.includes(k)) return known[k];
   if (/row-level security/.test(m) && /"messages"/.test(m)) return "Impossible d'envoyer : vous n'êtes plus amis, ou ce son n'est plus public.";
   if (/invalid login/i.test(m)) return 'E-mail ou mot de passe incorrect.';
@@ -84,11 +90,17 @@ async function audioFile(s) {
 }
 async function downloadSound(s) {
   try {
-    let blob = await audioFile(s);
     const name = (s.title.replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').replace(/^[. ]+|[. ]+$/g, '') || 'son') + '.wav';
+    // Trop gros pour l'app Android : le navigateur du téléphone s'en charge.
+    if (window.SoundboardAndroid && s.duration_ms > 20000) {
+      location.href = s.is_public ? db.storage.from('sounds-public').getPublicUrl(s.audio_path, { download: name }).data.publicUrl
+        : check(await db.storage.from('sounds-private').createSignedUrl(s.audio_path, 300, { download: name })).signedUrl;
+      return;
+    }
+    let blob = await audioFile(s);
     if (window.SoundboardAndroid) {
       // L'app Android refuse les fichiers de plus de 1 Mo une fois encodés : au-delà, on allège un peu.
-      if (blob.size > 740000) { const buf = await load(s); blob = (await cutWav(buf, 0, buf.duration, 32000)).blob; }
+      if (blob.size > 740000) { const buf = await load(s); blob = (await cutWav(buf, 0, buf.duration, Math.min(32000, Math.floor(360000 / buf.duration)))).blob; }
       const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(blob); });
       if (!window.SoundboardAndroid.save(name, data)) throw new Error('save');
       toast('Son enregistré dans Téléchargements.');
@@ -117,6 +129,7 @@ function stop(id) {
   padsOf(id).forEach(p => p.classList.remove('playing', 'looping'));
 }
 // Un clic = une lecture. Le même son se coupe et repart, les autres continuent.
+const lengthOf = s => Math.min(MAX, (s.duration_ms || 10000) / 1000 + .05);
 async function play(s, loop = false) {
   audio();
   stop(s.id);
@@ -126,7 +139,7 @@ async function play(s, loop = false) {
   try {
     const buf = await load(s);
     if (asked.get(s.id) !== turn) return;
-    startBuffer(s.id, buf, 0, loop);
+    startBuffer(s.id, buf, 0, loop, lengthOf(s));
   } catch { toast("Ce son n'a pas pu être chargé."); }
   finally { padsOf(s.id).forEach(p => p.classList.remove('loading')); }
 }
@@ -150,7 +163,7 @@ function finish(s) {
   if (!srcs) return play(s); // encore en chargement : on joue le son normalement
   if (!srcs[0].loop) return;
   let wait = 0;
-  const { full } = srcs[0], rest = Math.min(MAX, full.duration) - LOOP;
+  const { full } = srcs[0], all = Math.min(lengthOf(s), full.duration), rest = all - LOOP;
   playing.set(s.id, srcs.map((old, i) => {
     const c = old.context, d = old.buffer.duration, at = old.t0 + Math.max(1, Math.ceil((c.currentTime + .01 - old.t0) / d)) * d;
     old.onended = null; old.stop(at);
@@ -161,11 +174,11 @@ function finish(s) {
     src.start(at, Math.min(LOOP, full.duration), Math.max(0, rest));
     return src;
   }));
-  animate(s.id, Math.min(MAX, full.duration), false, wait - LOOP);
+  animate(s.id, all, false, wait - LOOP);
 }
 function startBuffer(id, buf, from, loop = false, len = MAX) {
   stop(id);
-  const outs = [], toMic = mic.on && id !== 'preview';
+  const outs = [], toMic = mic.on && id !== 'preview' && !String(id).startsWith('ami-'); // le son d'un ami ne part jamais dans ton micro
   if (!toMic || out.hear) outs.push([audio(), ctx.destination]);
   if (toMic) outs.push([mic.ctx, mic.sounds]);
   playing.set(id, outs.map(([c, dest], i) => {
@@ -293,6 +306,7 @@ async function connectLine() {
   l.on('broadcast', { event: 'devices' }, () => loadDevices().catch(console.error))
     .on('broadcast', { event: 'amis' }, () => loadFriends().then(() => { if (chatWith && !realFriends().some(f => f.id === chatWith)) location.hash = '#/amis'; }).catch(console.error))
     .on('broadcast', { event: 'message' }, ({ payload }) => onMessage(payload).catch(console.error))
+    .on('broadcast', { event: 'surprise' }, ({ payload }) => onSurprise(payload))
     .on('broadcast', { event: 'play' }, ({ payload }) => {
       if (payload.from === DEVICE || !player || !payload.to?.includes(DEVICE)) return;
       play(payload.sound);
@@ -327,7 +341,7 @@ function targets() {
   const here = !on.length || others.length < on.length, ready = lineUp && others.some(d => online.has(d.id));
   if (!here && !ready) toast(others.map(d => d.name).join(', ') + ' : pas connecté. Ouvre le site ou l\'app dessus, ou change la sortie.');
   const l = line, to = others.map(d => d.id);
-  return { here, ready, send: (event, s, more) => ready && l.send({ type: 'broadcast', event, payload: { from: DEVICE, to, ...more, sound: { id: s.id, is_public: s.is_public, audio_path: s.audio_path, title: s.title } } }) };
+  return { here, ready, send: (event, s, more) => ready && l.send({ type: 'broadcast', event, payload: { from: DEVICE, to, ...more, sound: { id: s.id, is_public: s.is_public, audio_path: s.audio_path, title: s.title, duration_ms: s.duration_ms } } }) };
 }
 function launch(s) {
   audio();
@@ -397,7 +411,56 @@ let micError = '', micBusy = false;
 function outputPage() {
   if (main.contains(document.activeElement) && document.activeElement.type === 'range') return;
   const desk = window.SoundboardDesktop?.setStartup ? startupPanel() : '';
-  main.replaceChildren(el('div', { class: 'bar' }, el('h1', {}, 'Où jouent tes sons')), el('div', { class: 'outs', id: 'sortie' }, devicesPanel(), micPanel(), desk));
+  main.replaceChildren(el('div', { class: 'bar' }, el('h1', {}, 'Où jouent tes sons')), el('div', { class: 'outs', id: 'sortie' }, devicesPanel(), micPanel(), desk, keysPanel()));
+}
+/* ---------- Raccourcis clavier (Extra, app Windows) ----------
+   Gardés sur l'ordinateur, un jeu par compte. L'app les écoute même quand une autre fenêtre est devant. */
+const desktopKeys = window.SoundboardDesktop?.setShortcuts;
+let shortcuts = [], refused = new Set();
+const keysName = () => 'sb-raccourcis-' + me.id;
+async function useShortcuts(list) {
+  if (!desktopKeys) return;
+  if (list) store(keysName(), JSON.stringify(list));
+  shortcuts = [];
+  if (me?.plan === 'extra') try { shortcuts = JSON.parse(store(keysName())) || []; } catch {}
+  refused = new Set(await desktopKeys(shortcuts.map(k => k.key)).catch(() => []));
+  refreshOutput();
+}
+window.SoundboardDesktop?.onShortcut?.(key => { const k = shortcuts.find(x => x.key === key); if (k) launch(k.sound); });
+const showKey = key => key.replace('Control', 'Ctrl').replace('Shift', 'Maj').replace(/num(\d)/, 'Pavé $1').replaceAll('+', ' + ');
+// F1 à F11 et le pavé numérique marchent seuls ; une lettre ou un chiffre demande Ctrl ou Alt, pour pouvoir continuer à écrire.
+function keyOf(e) {
+  const mods = [e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift'].filter(Boolean), c = e.keyCode;
+  const base = /^F([1-9]|1[01])$/.test(e.key) ? e.key : /^Numpad\d$/.test(e.code) && c >= 96 ? 'num' + (c - 96) : (c >= 65 && c <= 90) || (c >= 48 && c <= 57) ? String.fromCharCode(c) : '';
+  return !base || (base.length === 1 && !e.ctrlKey && !e.altKey) ? '' : [...mods, base].join('+');
+}
+function askKey(s) {
+  const old = shortcuts.find(k => k.sound.id === s.id), note = el('p', {}, 'Appuie sur la touche à utiliser : F1 à F11, pavé numérique, ou Ctrl / Alt avec une lettre ou un chiffre.');
+  const dlg = $('#dlg-more'), box = el('div', { class: 'key-box', tabindex: 0, role: 'button', 'aria-label': 'Touche du raccourci' }, old ? showKey(old.key) : '…');
+  box.addEventListener('keydown', async e => {
+    if (e.key === 'Tab' || e.key === 'Escape') return;
+    e.preventDefault();
+    const key = keyOf(e);
+    if (!key) return;
+    box.textContent = showKey(key);
+    const { id, title, is_public, audio_path, duration_ms } = s;
+    await useShortcuts([...shortcuts.filter(k => k.key !== key && k.sound.id !== s.id), { key, sound: { id, title, is_public, audio_path, duration_ms } }]);
+    if (refused.has(key)) { note.textContent = 'Cette touche est déjà prise par Windows ou une autre app. Essaies-en une autre.'; await useShortcuts(shortcuts.filter(k => k.key !== key)); return; }
+    dlg.close(); toast(`${showKey(key)} joue maintenant « ${title} ».`);
+  });
+  $('#more-title').textContent = 'Raccourci clavier';
+  $('#more-body').replaceChildren(note, box, old ? el('button', { class: 'btn ghost-dark wide', type: 'button', onclick: async () => { await useShortcuts(shortcuts.filter(k => k !== old)); dlg.close(); toast('Raccourci retiré.'); } }, 'Retirer ce raccourci') : '');
+  if (!dlg.open) dlg.showModal();
+  box.focus();
+}
+function keysPanel() {
+  if (onPhone || me?.plan !== 'extra') return '';
+  const box = el('section', { class: 'panel' }, el('h2', {}, 'Raccourcis clavier'));
+  if (!desktopKeys) { box.append(el('p', {}, "Avec l'app Windows à jour (version 1.4), une touche lance un son, même pendant un jeu."), el('a', { class: 'btn red', href: '#/app' }, "Voir l'app")); return box; }
+  box.append(el('p', {}, 'Pour en ajouter un, clique sur les trois points sous un son, puis sur « Raccourci clavier ». Il marche même quand une autre fenêtre est devant.'),
+    ...shortcuts.map(k => el('div', { class: 'dev' }, el('kbd', {}, showKey(k.key)), el('span', {}, k.sound.title, refused.has(k.key) ? el('small', {}, 'Touche déjà prise par une autre app') : ''),
+      el('button', { class: 'link', type: 'button', onclick: () => useShortcuts(shortcuts.filter(x => x !== k)) }, 'Retirer'))));
+  return box;
 }
 function startupPanel() {
   const box = el('input', { type: 'checkbox', disabled: '', onchange: async () => {
@@ -435,6 +498,7 @@ function devicesPanel() {
         refreshOutput();
       } }, 'Oublier')));
   }
+  box.append(el('label', { class: 'set chk' }, el('input', { type: 'checkbox', checked: calm() ? null : '', onchange: e => store('sb-calme', e.target.checked ? '0' : '1') }), " Laisser mes amis lancer des sons sur cet appareil"));
   box.append(el('small', {}, "Pour ajouter un appareil, ouvre le site ou l'app dessus avec le même compte. Il doit rester ouvert pour jouer les sons." + (onPhone ? " Si ce téléphone est coché, il joue aussi écran éteint ou quand tu utilises une autre app, tant que tu ne fermes pas la page." : '')));
   return box;
 }
@@ -524,7 +588,7 @@ async function loadMe(user) {
   }
   showAccount();
   $('[data-nav=signalements]').hidden = !admin; showPending();
-  connectLine().catch(console.error);
+  connectLine().catch(console.error); useShortcuts().catch(console.error);
 }
 // Le pseudo prend l'effet de la formule, partout où il s'affiche.
 // Le grade admin passe avant la formule : même taille que l'Extra, en rubis.
@@ -607,7 +671,7 @@ function layoutOf(layout, text, hasImg) {
 }
 function fillPad(pad, { color, text, img, layout }) {
   const L = layoutOf(layout, text, !!img);
-  COLORS.forEach(c => pad.classList.toggle('c-' + c, c === color));
+  [...COLORS, ...MORE].forEach(c => pad.classList.toggle('c-' + c, c === color));
   let face = $('.face', pad);
   if (!face) { face = el('span', { class: 'face' }); pad.replaceChildren(face); }
   let pic = $('img', face), b = $('b', face);
@@ -730,7 +794,7 @@ async function choosePlan(plan) {
   choosing = true;
   try {
     check(await db.rpc('choose_plan', { p: plan }));
-    me.plan = plan; showAccount(); showPlans();
+    me.plan = plan; showAccount(); showPlans(); useShortcuts().catch(console.error);
     toast(`Formule ${PLANS[plan].nom} activée.`);
   } catch (e) { toast(explain(e)); }
   choosing = false;
@@ -766,7 +830,7 @@ async function home(stale) {
   if (stale()) return;
   $$('.more, .empty', main).forEach(n => n.remove());
   grid.replaceChildren(...cards(first));
-  if (!first.length) main.append(span ? empty('Aucun son de cette durée', query ? 'Essaie une autre durée ou un autre mot.' : 'Choisis une autre durée pour écouter des sons.') : query ? empty('Aucun son trouvé', 'Essaie un autre mot.') : empty('Aucun son pour le moment', 'Publie le premier : 10 secondes maximum.', 'Ajouter un son', openSound));
+  if (!first.length) main.append(span ? empty('Aucun son de cette durée', query ? 'Essaie une autre durée ou un autre mot.' : 'Choisis une autre durée pour écouter des sons.') : query ? empty('Aucun son trouvé', 'Essaie un autre mot.') : empty('Aucun son pour le moment', 'Publie le premier !', 'Ajouter un son', openSound));
   if (first.length === PAGE) {
     let from = PAGE;
     const b = el('button', { class: 'btn red more', type: 'button', onclick: async () => {
@@ -840,7 +904,8 @@ function openMore(s, star) {
   body.replaceChildren(
     el('button', { class: 'btn yellow wide edit on-tel', type: 'button', onclick: () => { $('#dlg-more').close(); star.click(); } }, favs.has(s.id) ? 'Retirer des favoris' : 'Mettre en favori'),
     el('button', { class: 'btn yellow wide edit', type: 'button', onclick: () => downloadSound(s) }, 'Télécharger le son'),
-    me && s.is_public ? el('button', { class: 'btn yellow wide edit', type: 'button', onclick: () => sendToFriend(s) }, 'Envoyer à un ami') : '',
+    desktopKeys && me?.plan === 'extra' ? el('button', { class: 'btn yellow wide edit', type: 'button', onclick: () => askKey(s) }, 'Raccourci clavier') : '',
+    me && s.is_public ? el('button', { class: 'btn yellow wide edit', type: 'button', onclick: () => sendToFriend(s) }, 'Lancer ou envoyer à un ami') : '',
     me?.id !== s.user_id ? el('button', { class: 'btn yellow wide edit on-tel', type: 'button', onclick: () => { $('#dlg-more').close(); askFriend({ id: s.user_id, ...s.author }); } }, friendState(s.user_id)) : '',
     me?.id === s.user_id ? el('button', { class: 'btn yellow wide edit', type: 'button', onclick: () => { $('#dlg-more').close(); editSound(s); } }, 'Modifier ce son') : '',
     ...folders.map(f => {
@@ -884,20 +949,21 @@ async function removeSound(s) {
 
 /* ---------- Amis ----------
    Seuls deux amis peuvent s'écrire ; la base l'impose et prévient les appareils en direct. */
-let friends = [], blocked = [], unread = new Map(), chatWith = null, chatFirst = null, chatLast = 0, chatJob = Promise.resolve();
+let friends = [], blocked = [], unread = new Map(), reached = new Set(), chatWith = null, chatFirst = null, chatLast = 0, chatJob = Promise.resolve();
 const realFriends = () => friends.filter(f => f.accepted);
 async function loadFriends() {
   const who = me;
-  if (!who) { friends = []; blocked = []; unread = new Map(); showUnread(); return; }
-  const [f, b, u] = await Promise.all([
-    db.from('friendships').select('sender,accepted,a:profiles!friendships_sender_fkey(id,username,plan,grade),b:profiles!friendships_receiver_fkey(id,username,plan,grade)').then(check),
+  if (!who) { friends = []; blocked = []; unread = new Map(); reached = new Set(); showUnread(); return; }
+  const [f, b, u, r] = await Promise.all([
+    db.from('friendships').select('sender,accepted,mute_sender,mute_receiver,a:profiles!friendships_sender_fkey(id,username,plan,grade),b:profiles!friendships_receiver_fkey(id,username,plan,grade)').then(check),
     db.from('blocks').select('who:profiles!blocks_blocked_fkey(id,username)').then(check),
     every(() => db.from('messages').select('sender').eq('receiver', who.id).is('read_at', null).order('id')),
+    db.from('launch_friends').select('friend').then(check),
   ]);
   if (who !== me) return;
-  friends = f.map(x => ({ ...(x.a.id === who.id ? x.b : x.a), accepted: x.accepted, asked: x.sender === who.id }))
+  friends = f.map(x => ({ ...(x.a.id === who.id ? x.b : x.a), accepted: x.accepted, asked: x.sender === who.id, muted: x.sender === who.id ? x.mute_sender : x.mute_receiver }))
     .sort((x, y) => x.username.localeCompare(y.username, 'fr'));
-  blocked = b.map(x => x.who);
+  blocked = b.map(x => x.who); reached = new Set(r.map(x => x.friend));
   unread = new Map();
   u.forEach(x => unread.set(x.sender, (unread.get(x.sender) || 0) + 1));
   showUnread(); paintFriends();
@@ -925,6 +991,7 @@ async function friendsPage(id, stale) {
   if (!$('#friends')) {
     const form = el('form', { class: 'add-friend' },
       el('label', {}, 'Ajouter un ami', el('input', { name: 'pseudo', placeholder: 'Son pseudo', maxlength: 20, required: '', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' })),
+      el('small', {}, "Entre amis, avec Premium ou Extra, chacun peut lancer des sons par surprise sur les appareils de l'autre. Ça se coupe quand on veut."),
       el('p', { class: 'error', role: 'alert' }), el('button', { class: 'btn red wide' }, 'Envoyer la demande'));
     onSubmit(form, async f => {
       const r = check(await db.rpc('ask_friend', { name: f.pseudo.value.trim() }));
@@ -948,7 +1015,7 @@ function paintFriends() {
   const group = (title, list, make) => list.length ? [el('h2', {}, title), ...list.map(make)] : [];
   const got = friends.filter(f => !f.accepted && !f.asked), sent = friends.filter(f => !f.accepted && f.asked), ok = realFriends();
   box.replaceChildren(
-    ...group('Demandes reçues', got, f => el('div', { class: 'friend ask' }, nick(f), small('Accepter', async () => check(await db.rpc('accept_friend', { other: f.id })), true), small('Refuser', () => dropFriend(f.id)),
+    ...group('Demandes reçues', got, f => el('div', { class: 'friend ask' }, nick(f), small('Accepter', () => askFriend(f), true), small('Refuser', () => dropFriend(f.id)),
       small('Bloquer', () => block(f)))),
     ...group('Tes amis', ok, f => {
       const n = unread.get(f.id);
@@ -970,9 +1037,9 @@ function openChat(f) {
   if (f && chatWith === f.id && $('#chat')) { paintFriends(); return; }
   chatWith = f?.id || null; chatFirst = null; chatLast = 0;
   paintFriends();
-  if (!f) { box.replaceChildren(el('p', { class: 'nobody' }, realFriends().length ? 'Choisis un ami pour lui écrire ou lui envoyer un son.' : 'Tes conversations apparaîtront ici.')); return; }
+  if (!f) { box.replaceChildren(el('p', { class: 'nobody' }, realFriends().length ? 'Choisis un ami pour lui écrire, lui envoyer un son ou en lancer un chez lui.' : 'Tes conversations apparaîtront ici.')); return; }
   const form = el('form', { id: 'chat-form' },
-    el('button', { class: 'btn yellow', type: 'button', onclick: () => pickSound(f) }, 'Envoyer un son'),
+    el('button', { class: 'btn yellow', type: 'button', onclick: () => pickSound(f) }, 'Choisir un son'),
     el('input', { name: 'body', 'aria-label': 'Ton message', placeholder: 'Ton message', maxlength: 500, autocomplete: 'off' }),
     el('button', { class: 'btn red' }, 'Envoyer'));
   form.addEventListener('submit', async e => {
@@ -988,10 +1055,39 @@ function openChat(f) {
     el('div', { id: 'chat', role: 'log', tabindex: 0, 'aria-label': 'Messages avec ' + f.username }), form);
   loadChat().catch(e => toast(explain(e)));
 }
+// Lance un son sur les appareils d'un ami, sans le prévenir avant. La base vérifie la formule et l'accord.
+async function surprise(f, s) {
+  if (!limits().chez) {
+    if (await confirmBox('Lancer chez un ami', ['Avec ', el('b', {}, 'Premium'), ' ou ', el('b', {}, 'Extra'), `, le son part directement chez ${f.username}, par surprise.`], 'Voir les formules', 'Plus tard')) location.hash = '#/premium';
+    return false;
+  }
+  check(await db.rpc('launch_sound', { other: f.id, sound: s.id }));
+  reached.add(f.id);
+  return true;
+}
+const calm = () => store('sb-calme') === '1';
+function onSurprise({ sender, username, sound }) {
+  if (calm() || !player || friends.find(f => f.id === sender)?.muted) return;
+  // Comme pour tes propres sons : les appareils cochés s'ils sont là, sinon tous ceux qui sont ouverts.
+  const on = devices.filter(d => d.plays && (d.id === DEVICE || online.has(d.id)));
+  if (on.length && !on.some(d => d.id === DEVICE)) return;
+  const s = { ...sound, id: 'ami-' + sound.id };
+  play(s);
+  if (ctx.state !== 'running') { toast(`${username} t'a lancé un son. Clique une fois sur la page pour entendre les prochains.`); return; }
+  toast(`${username} a lancé « ${sound.title} » chez toi.`, el('button', { type: 'button', onclick: () => { asked.set(s.id, (asked.get(s.id) || 0) + 1); stop(s.id); $('#toast').classList.remove('on'); } }, 'Couper'));
+}
 function friendMenu(f) {
   const close = run => async () => { $('#dlg-more').close(); try { await run(); } catch (e) { toast(explain(e)); } };
   $('#more-title').textContent = f.username;
   $('#more-body').replaceChildren(
+    el('button', { class: 'btn yellow wide', type: 'button', onclick: close(async () => {
+      check(await db.rpc('mute_friend', { other: f.id, quiet: !f.muted })); f.muted = !f.muted;
+      toast(f.muted ? `${f.username} ne peut plus lancer de son chez toi.` : `${f.username} peut de nouveau lancer des sons chez toi.`);
+    }) }, f.muted ? 'Accepter ses sons surprise' : 'Couper ses sons surprise'),
+    reached.has(f.id) ? el('button', { class: 'btn ghost-dark wide', type: 'button', onclick: close(async () => {
+      check(await db.from('launch_friends').delete().eq('user_id', me.id).eq('friend', f.id)); reached.delete(f.id);
+      toast(`Place libérée. Tu lances tes sons chez ${reached.size} ami${reached.size > 1 ? 's' : ''} sur ${limits().chez}.`);
+    }) }, 'Ne plus lancer mes sons chez cet ami') : '',
     el('button', { class: 'btn red wide', type: 'button', onclick: close(async () => {
       if (!await confirmBox(`Retirer ${f.username} de tes amis ?`, 'Vos messages seront effacés pour vous deux.', 'Oui, retirer')) return;
       await dropFriend(f.id); location.hash = '#/amis';
@@ -1056,6 +1152,10 @@ function pickSound(f) {
       if (mine !== turn) return;
       grid.replaceChildren(...list.map(s => el('div', { class: 'card' }, soundPad(s), timeOf(s), el('button', { class: 'btn red wide', type: 'button', onclick: async e => {
         const b = e.currentTarget; b.disabled = true;
+        try { if (await surprise(f, s)) toast(`Son lancé chez ${f.username}.`); } catch (x) { toast(explain(x)); }
+        setTimeout(() => { b.disabled = false; }, 2000);
+      } }, 'Lancer'), el('button', { class: 'btn ghost-dark wide', type: 'button', onclick: async e => {
+        const b = e.currentTarget; b.disabled = true;
         try { await sendMessage(f, { sound_id: s.id }); dlg.close(); toast('Son envoyé.'); } catch (x) { b.disabled = false; toast(explain(x)); }
       } }, 'Envoyer'))));
       if (!list.length) grid.replaceChildren(el('p', {}, text ? 'Aucun son trouvé.' : 'Aucun son public ici.'));
@@ -1065,16 +1165,21 @@ function pickSound(f) {
   show(); dlg.showModal();
 }
 async function sendToFriend(s) {
-  $('#more-title').textContent = 'Envoyer à un ami';
+  $('#more-title').textContent = 'Chez un ami';
   $('#more-body').replaceChildren();
   try { await loadFriends(); } catch (e) { $('#dlg-more').close(); toast(explain(e)); return; }
-  $('#more-body').replaceChildren(...(realFriends().length ? realFriends().map(f => {
+  $('#more-body').replaceChildren(realFriends().length ? el('p', {}, '« Lancer » joue le son tout de suite sur ses appareils connectés. « Envoyer » le met dans votre conversation.') : '', ...(realFriends().length ? realFriends().map(f => {
     const state = el('span', {}, 'Envoyer');
-    const row = el('button', { class: 'row', type: 'button', onclick: async () => {
+    const row = el('button', { class: 'btn ghost-dark', type: 'button', onclick: async () => {
       row.disabled = true;
       try { await sendMessage(f, { sound_id: s.id }); row.setAttribute('aria-pressed', 'true'); state.textContent = 'Envoyé'; } catch (e) { row.disabled = false; toast(explain(e)); }
-    } }, f.username, state);
-    return row;
+    } }, state);
+    const now = el('button', { class: 'btn red', type: 'button', onclick: async () => {
+      now.disabled = true;
+      try { if (await surprise(f, s)) toast(`Son lancé chez ${f.username}.`); } catch (e) { toast(explain(e)); }
+      setTimeout(() => { now.disabled = false; }, 2000);
+    } }, 'Lancer');
+    return el('div', { class: 'friend' }, nick(f), now, row);
   }) : [el('p', {}, "Tu n'as pas encore d'ami."), el('button', { class: 'btn red wide', type: 'button', onclick: () => { $('#dlg-more').close(); location.hash = '#/amis'; } }, 'Ajouter un ami')]));
 }
 
@@ -1181,7 +1286,7 @@ async function askFriend(p) {
   const f = friends.find(x => x.id === p.id);
   if (f?.accepted) { location.hash = '#/amis/' + p.id; return; }
   if (f?.asked) { toast(`Ta demande attend la réponse de ${p.username}.`); return; }
-  if (!await confirmBox(f ? 'Accepter sa demande ?' : 'Envoyer une demande d\'ami ?', f ? [nick(p), ' veut devenir ton ami. Vous pourrez vous écrire et vous envoyer des sons.'] : ['Si ', nick(p), ' accepte, vous pourrez vous écrire et vous envoyer des sons.'], f ? 'Oui, accepter' : 'Oui, envoyer')) return;
+  if (!await confirmBox(f ? 'Accepter sa demande ?' : 'Envoyer une demande d\'ami ?', f ? [nick(p), ' veut devenir ton ami. Vous pourrez vous écrire, vous envoyer des sons et en lancer par surprise sur les appareils de l\'autre. Tu peux couper ses sons surprise quand tu veux.'] : ['Si ', nick(p), ' accepte, vous pourrez vous écrire, vous envoyer des sons et en lancer par surprise sur les appareils de l\'autre.'], f ? 'Oui, accepter' : 'Oui, envoyer')) return;
   try {
     const r = check(await db.rpc('ask_friend', { name: p.username }));
     await loadFriends();
@@ -1209,7 +1314,7 @@ const dropSuggestion = async g => {
 async function openSuggest(s) {
   if (needAccount()) return;
   suggestFor = s; suggestOld = check(await db.from('suggestions').select('id,image_path').eq('sound_id', s.id).eq('user_id', me.id).maybeSingle());
-  suggestEd.reset(s);
+  suggestEd.reset(s, s.author?.plan);
   $('#suggest-old').hidden = !suggestOld;
   $('#dlg-suggest').showModal(); suggestEd.frame();
 }
@@ -1314,9 +1419,22 @@ onSubmit($('#delete-form'), async f => {
 
 /* ---------- Création ---------- */
 // Garde les proportions et la transparence ; l'image pèse 300 Ko au plus.
-async function prepareImage(file) {
+async function isAnimated(file) {
+  if (file.type === 'image/gif') return true;
+  if (file.type !== 'image/webp') return false;
+  const b = new Uint8Array(await file.slice(0, 21).arrayBuffer());
+  return String.fromCharCode(...b.slice(12, 16)) === 'VP8X' && !!(b[20] & 2);
+}
+async function prepareImage(file, plan) {
   let bmp;
   try { bmp = await createImageBitmap(file); } catch { throw oops("Cette image n'est pas lisible. Essaie en JPG ou PNG."); }
+  if (await isAnimated(file)) {
+    if (plan === 'extra') {
+      if (file.size > 2e6) throw oops('Cette image animée est trop lourde (2 Mo maximum).');
+      return { blob: file, ratio: bmp.width / bmp.height };
+    }
+    toast("L'image ne bougera pas : les images animées sont réservées à la formule Extra.");
+  }
   const draw = (max, bg) => {
     const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
     const c = el('canvas', { width: Math.max(1, Math.round(bmp.width * k)), height: Math.max(1, Math.round(bmp.height * k)) }), g = c.getContext('2d');
@@ -1332,7 +1450,8 @@ async function prepareImage(file) {
   }
   throw oops("Cette image est trop lourde. Essaie avec une autre.");
 }
-const extOf = blob => ({ 'image/webp': 'webp', 'image/png': 'png' }[blob.type] || 'jpg');
+const extOf = blob => ({ 'image/webp': 'webp', 'image/png': 'png', 'image/gif': 'gif' }[blob.type] || 'jpg');
+const LONG_RATE = 32000; // au-delà de 10 s, pour garder des fichiers légers
 async function cutWav(buf, start, end, rate = RATE) {
   const frames = Math.max(1, Math.floor(Math.min(MAX, end - start) * rate + 1e-6));
   const off = new OfflineAudioContext(1, frames, rate), src = off.createBufferSource();
@@ -1350,8 +1469,11 @@ function wavOf(pcm, rate) {
   return new Blob([v.buffer], { type: 'audio/wav' });
 }
 function setupEditor(form, cls, fallback) {
-  $('.colors', form).append(el('div', {}, ...COLORS.map((c, i) => el('label', {},
-    el('input', { type: 'radio', name: 'color', value: c, checked: i ? null : '', 'aria-label': c }), el('span', { class: 'c-' + c })))));
+  const swatch = (c, i) => el('label', { title: c }, el('input', { type: 'radio', name: 'color', value: c, checked: c === COLORS[0] ? '' : null, 'aria-label': c }), el('span', { class: 'c-' + c }));
+  const premium = el('div', { class: 'more-colors' }, ...MORE.map(swatch)), lockNote = el('small', {}, 'Ces couleurs sont réservées aux formules Premium et Extra.');
+  $('.colors', form).append(el('div', {}, ...COLORS.map(swatch)), premium, lockNote);
+  premium.addEventListener('click', e => { if ($('input', e.target.closest('label') || premium)?.disabled) toast('Cette couleur est réservée aux formules Premium et Extra.'); });
+  let plan = 'gratuit';
   const pad = el('div', { class: 'pad ' + cls }), sel = el('div', { class: 'sel' });
   const hd = Object.fromEntries(['se', 'e', 's', 'r'].map(k => [k, el('div', { class: 'hd ' + k, 'data-h': k })]));
   const stage = el('div', { class: 'stage' }, pad, el('div', { class: 'clip' }, sel), ...Object.values(hd));
@@ -1435,7 +1557,7 @@ function setupEditor(form, cls, fallback) {
     $('.error', form).textContent = '';
     if (!file) return;
     try {
-      const p = await prepareImage(file);
+      const p = await prepareImage(file, plan);
       if (t !== turn) return;
       blob = p.blob; ratio = p.ratio; img = URL.createObjectURL(blob); changed = true;
       layout.i = cover(); cur = 'i';
@@ -1443,8 +1565,12 @@ function setupEditor(form, cls, fallback) {
     paint();
   });
   return {
-    reset(item) {
-      form.reset(); turn++; blob = null; changed = moved = false; cur = 't'; ratio = 1; img = item ? imageOf(item) : null;
+    reset(item, forPlan = me?.plan) {
+      plan = forPlan || 'gratuit';
+      form.reset();
+      $$('input', premium).forEach(i => { i.disabled = plan === 'gratuit' && i.value !== item?.color; });
+      premium.classList.toggle('locked', plan === 'gratuit'); lockNote.hidden = plan !== 'gratuit';
+      turn++; blob = null; changed = moved = false; cur = 't'; ratio = 1; img = item ? imageOf(item) : null;
       layout = { t: item?.layout?.t || null, i: item?.layout?.i || null };
       if (item) {
         form.title.value = item.title ?? item.name; form.color.value = item.color;
@@ -1464,28 +1590,31 @@ const folderEd = setupEditor($('#folder-form'), 'folder', 'Mon dossier');
 let source = null, newAudio = false, audioTurn = 0, editing = null, playedAt = 0, A = 0, B = 0, view = { from: 0, span: 1 };
 const sf = $('#sound-form'), wave = $('#wave'), LEAD = 1, MIN = .1;
 const fr = n => n.toFixed(2).replace('.', ',');
-const isLong = () => source.duration > MAX;
+// Un son déjà plus long que la formule actuelle garde sa durée.
+const maxLen = () => Math.max(limits().secondes, newAudio || !editing ? 0 : Math.round(editing.duration_ms / 1000));
+const isLong = () => source.duration > maxLen() + .005;
 function setSource(buf) {
   source = buf;
   $('#trim').hidden = !buf;
   if (!buf) return;
   $('#slide').hidden = !isLong();
-  A = 0; B = Math.min(MAX, buf.duration);
+  A = 0; B = Math.min(maxLen(), buf.duration);
+  $('#trim-max').textContent = `${maxLen()} secondes maximum` + (me?.plan === 'extra' ? '.' : me?.plan === 'premium' ? ' (60 avec Extra).' : ' (20 avec Premium, 60 avec Extra).');
   showTrim();
 }
 const shortest = () => Math.min(MIN, source.duration);
 function setA(v) {
   A = Math.min(source.duration - shortest(), Math.max(0, v || 0));
-  B = Math.min(source.duration, Math.max(A + shortest(), Math.min(B, A + MAX)));
+  B = Math.min(source.duration, Math.max(A + shortest(), Math.min(B, A + maxLen())));
 }
 function setB(v) {
   B = Math.min(source.duration, Math.max(shortest(), v || 0));
-  A = Math.max(0, Math.min(B - shortest(), Math.max(A, B - MAX)));
+  A = Math.max(0, Math.min(B - shortest(), Math.max(A, B - maxLen())));
 }
 function slideTo(v) { const len = B - A; A = Math.max(0, Math.min(source.duration - len, v || 0)); B = A + len; }
 // Son court : on le voit en entier. Son long : la vue suit l'extrait, sauf pendant qu'on tire une poignée.
 function showTrim(keepView = false, typing = null) {
-  if (!keepView) view = isLong() ? { from: A - LEAD, span: MAX + 2 * LEAD } : { from: -source.duration * .06, span: source.duration * 1.12 };
+  if (!keepView) view = isLong() ? { from: A - LEAD, span: maxLen() + 2 * LEAD } : { from: -source.duration * .06, span: source.duration * 1.12 };
   sf.start.max = source.duration - (B - A); sf.start.value = A;
   if (typing !== sf.exactA) sf.exactA.value = A.toFixed(2);
   if (typing !== sf.exactB) sf.exactB.value = B.toFixed(2);
@@ -1605,7 +1734,7 @@ async function upload(bucket, ext, blob) {
 const removeFiles = (bucket, paths) => paths.length ? db.storage.from(bucket).remove(paths) : null;
 async function copyFile(from, to, path) {
   const old = check(await db.storage.from(from).download(path)), ext = path.split('.').pop();
-  return upload(to, ext, new Blob([old], { type: { wav: 'audio/wav', webp: 'image/webp', png: 'image/png' }[ext] || 'image/jpeg' }));
+  return upload(to, ext, new Blob([old], { type: { wav: 'audio/wav', webp: 'image/webp', png: 'image/png', gif: 'image/gif' }[ext] || 'image/jpeg' }));
 }
 onSubmit(sf, async f => {
   const old = editing, title = f.title.value.trim();
@@ -1622,7 +1751,7 @@ onSubmit(sf, async f => {
   const row = { title, color: f.color.value, is_public, layout: soundEd.layout() }, added = { sounds: [], images: [] };
   try {
     if (!old || newAudio || (source && (A > 0 || B < source.duration))) {
-      const { blob, ms } = await cutWav(source, A, B);
+      const { blob, ms } = await cutWav(source, A, B, B - A > 10.005 ? LONG_RATE : RATE);
       added.sounds.push(row.audio_path = await upload('sounds-' + kind, 'wav', blob));
       row.duration_ms = ms;
     } else if (moved) added.sounds.push(row.audio_path = await copyFile('sounds-' + oldKind, 'sounds-' + kind, old.audio_path));

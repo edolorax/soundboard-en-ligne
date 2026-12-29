@@ -16,6 +16,13 @@ const must = (label, ok) => { if (!ok) throw new Error('Échec : ' + label); con
   const run = () => execSync('reg query HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run').toString();
   must('démarrage activé', await page.evaluate(() => window.SoundboardDesktop.setStartup(true)) && /en-fond/.test(run()));
   must('démarrage désactivé', !(await page.evaluate(() => window.SoundboardDesktop.setStartup(false))) && !/en-fond/.test(run()));
+  // Raccourcis : une touche prise en charge arrive au site, une lettre seule est refusée.
+  const bad = await page.evaluate(() => { window.touches = []; window.SoundboardDesktop.onShortcut(k => window.touches.push(k)); return window.SoundboardDesktop.setShortcuts(['F8', 'Control+Alt+B', 'A']); });
+  must('raccourcis enregistrés', bad.join() === 'A' && await app.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('F8') && globalShortcut.isRegistered('Control+Alt+B')));
+  execSync('powershell -NoProfile -Command "(New-Object -ComObject WScript.Shell).SendKeys(\'{F8}\')"');
+  await page.waitForFunction(() => window.touches.includes('F8'), null, { timeout: 5000 }).then(() => must('raccourci reçu', true));
+  await page.evaluate(() => window.SoundboardDesktop.setShortcuts([]));
+  must('raccourcis retirés', !(await app.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('F8'))));
   // Fenêtre fermée : l'app reste ouverte et joue encore.
   await page.waitForSelector('.pad.playing', { state: 'detached', timeout: 10000 });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
