@@ -56,7 +56,8 @@ function explain(e) {
   const known = { ami_inconnu: 'Aucun compte trouvé avec ce pseudo.', ami_soi: "C'est ton propre pseudo.", ami_deja: 'Vous êtes déjà amis, ou ta demande attend une réponse.', ami_bloque: "Tu as bloqué cette personne. Débloque-la d'abord.", ami_limite: "Tu as trop d'amis ou de demandes en attente.", message_trop: 'Doucement ! Attends quelques secondes.',
     limite_duree: `Ce son est trop long : ${limits().secondes} secondes maximum avec ta formule.`, couleur_formule: 'Cette couleur est réservée aux formules Premium et Extra.', image_formule: 'Les images animées sont réservées à la formule Extra.',
     lancer_formule: 'Lancer un son chez un ami demande la formule Premium ou Extra.', lancer_ami: "Vous n'êtes plus amis.", lancer_coupe: 'Cette personne ne reçoit pas tes sons surprise pour le moment.', lancer_son: "Ce son n'est plus public.",
-    lancer_places: `Tu lances déjà tes sons chez ${limits().chez} amis, c'est le maximum de ta formule. Libère une place depuis la conversation d'un ami, avec les trois points.`, lancer_vite: 'Doucement ! Attends deux secondes.' };
+    lancer_places: `Tu as déjà coché ${limits().chez} amis, c'est le maximum de ta formule. Décoches-en un dans l'onglet Sortie.`,
+    lancer_calme: 'Cette personne est en mode Ne pas déranger.', lancer_appareil: "Choisir l'appareil d'un ami est réservé à la formule Extra.", lancer_absent: "Cet appareil n'existe plus chez ton ami.", lancer_vite: 'Doucement ! Attends deux secondes.' };
   for (const k in known) if (m.includes(k)) return known[k];
   if (/row-level security/.test(m) && /"messages"/.test(m)) return "Impossible d'envoyer : vous n'êtes plus amis, ou ce son n'est plus public.";
   if (/invalid login/i.test(m)) return 'E-mail ou mot de passe incorrect.';
@@ -122,7 +123,7 @@ function load(s) {
   }
   return buffers.get(s.id);
 }
-const padsOf = id => $$(`.pad[data-id="${id}"]`);
+const padsOf = id => $$(`.pad[data-id="${id}"], .key[data-id="${id}"]`);
 function stop(id) {
   for (const src of playing.get(id) || []) { src.onended = null; src.stop(); src.before?.stop(); }
   playing.delete(id);
@@ -283,7 +284,7 @@ takePlayer();
 let devicesAsk = 0;
 async function loadDevices() {
   if (!me) return;
-  const n = ++devicesAsk, read = async () => check(await db.from('devices').select('id,name,plays').order('created_at'));
+  const n = ++devicesAsk, read = async () => check(await db.from('devices').select('id,name,plays,uses').order('created_at'));
   let list = await read();
   if (n !== devicesAsk) return;
   if (!list.some(d => d.id === DEVICE)) {
@@ -292,9 +293,21 @@ async function loadDevices() {
     if (n !== devicesAsk) return;
     tellDevices();
   }
-  devices = list;
+  devices = list; showUp();
   keepAwake(); refreshOutput();
 }
+// La présence met quelques secondes à se propager : un message direct annonce tout de suite un changement ou un départ.
+let shown = '';
+const fresh = new Map();
+const tellUp = state => { if (lineUp) line.send({ type: 'broadcast', event: 'etat', payload: { id: DEVICE, ...state } }); };
+addEventListener('pagehide', () => { if (player) tellUp({ gone: true }); });
+addEventListener('pageshow', e => { if (e.persisted) { shown = ''; showUp(); } });
+function showUp() {
+  const mine = { uses: devices.find(d => d.id === DEVICE)?.uses || 0, calm: calm() }, text = JSON.stringify(mine);
+  if (lineUp && text !== shown) { shown = text; line.track(mine); tellUp(mine); }
+}
+// Toutes les 5 minutes passées sur le site, cet appareil gagne un point : on sait ainsi lequel sert le plus.
+setInterval(() => { if (me && !document.hidden) db.rpc('device_used', { dev: DEVICE }).then(check).catch(console.error); }, 300000);
 const tellDevices = () => { if (lineUp) line.send({ type: 'broadcast', event: 'devices', payload: {} }); };
 // Rattrape ce qui est arrivé pendant une coupure ou quand la page était cachée.
 const catchUp = () => { if (me) loadFriends().then(() => chatWith && $('#chat') && loadChat()).catch(console.error); };
@@ -304,8 +317,11 @@ async function connectLine() {
   if (!me) { keepAwake(); loadFriends(); return; }
   const l = line = db.channel('user:' + me.id, { config: { private: true, broadcast: { self: false }, presence: { key: DEVICE } } });
   l.on('broadcast', { event: 'devices' }, () => loadDevices().catch(console.error))
-    .on('broadcast', { event: 'amis' }, () => loadFriends().then(() => { if (chatWith && !realFriends().some(f => f.id === chatWith)) location.hash = '#/amis'; }).catch(console.error))
+    .on('broadcast', { event: 'amis' }, () => loadFriends(true).then(() => { if (chatWith && !realFriends().some(f => f.id === chatWith)) location.hash = '#/amis'; }).catch(console.error))
     .on('broadcast', { event: 'message' }, ({ payload }) => onMessage(payload).catch(console.error))
+    .on('broadcast', { event: 'pris' }, ({ payload }) => taken.set(payload.key, Date.now()))
+    .on('broadcast', { event: 'etat' }, ({ payload }) => fresh.set(payload.id, { ...payload, at: Date.now() }))
+    .on('broadcast', { event: 'raccourcis' }, () => loadKeys().catch(console.error))
     .on('broadcast', { event: 'surprise' }, ({ payload }) => onSurprise(payload))
     .on('broadcast', { event: 'play' }, ({ payload }) => {
       if (payload.from === DEVICE || !player || !payload.to?.includes(DEVICE)) return;
@@ -330,7 +346,7 @@ async function connectLine() {
     .subscribe(status => {
       if (l !== line) return;
       lineUp = status === 'SUBSCRIBED';
-      if (lineUp) { l.track({}); loadDevices().catch(console.error); catchUp(); }
+      if (lineUp) { shown = ''; loadDevices().catch(console.error); catchUp(); }
     });
   await loadDevices();
 }
@@ -343,8 +359,8 @@ function targets() {
   const l = line, to = others.map(d => d.id);
   return { here, ready, send: (event, s, more) => ready && l.send({ type: 'broadcast', event, payload: { from: DEVICE, to, ...more, sound: { id: s.id, is_public: s.is_public, audio_path: s.audio_path, title: s.title, duration_ms: s.duration_ms } } }) };
 }
-function launch(s) {
-  audio();
+function launch(s, solo) {
+  audio(); if (!solo) atFriends(s, 'play');
   const { here, ready, send } = targets();
   if (here) play(s);
   send('play', s);
@@ -359,29 +375,32 @@ function mimic(s, from) {
   mimics.set(s.id, setTimeout(() => playing.has(s.id) || padsOf(s.id).forEach(p => p.classList.remove('playing')), Math.max(0, secs - from) * 1000));
 }
 // Appui long : boucle jusqu'au relâchement. Renvoie de quoi l'arrêter.
-function hold(s) {
+function hold(s, solo) {
   audio();
+  const sent = solo ? null : atFriends(s, 'down');
   const { here, ready, send } = targets();
   if (here) play(s, true);
   else if (ready) { stop(s.id); clearTimeout(mimics.get(s.id)); animate(s.id, LOOP, true); }
   send('hold', s, { down: true });
   const beat = ready && setInterval(() => send('hold', s, { down: true }), 1000);
-  return () => { clearInterval(beat); send('hold', s, { down: false }); if (here) finish(s); else if (ready) mimic(s, LOOP); };
+  return () => { clearInterval(beat); sent?.then(ok => ok && atFriends(s, 'up')); send('hold', s, { down: false }); if (here) finish(s); else if (ready) mimic(s, LOOP); };
 }
 const HOLD = 250, presses = new Map();
 function endPress(id) { const p = presses.get(id); if (p) { presses.delete(id); p(); } }
 for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, e => endPress(e.pointerId), true);
 addEventListener('blur', () => [...presses.keys()].forEach(endPress));
 document.addEventListener('visibilitychange', () => { if (document.hidden) [...presses.keys()].forEach(endPress); });
+// Les écoutes dans une conversation ou en choisissant un son restent chez toi.
+const isSolo = pad => !!pad.closest('[data-solo]');
 function pressable(pad, s) {
   let held = false, release = null;
   pad.addEventListener('pointerdown', e => {
     if (e.button || release) return;
     held = false; audio(); load(s).catch(() => {});
-    const timer = setTimeout(() => { held = true; release = hold(s); }, HOLD);
+    const timer = setTimeout(() => { held = true; release = hold(s, isSolo(pad)); }, HOLD);
     presses.set(e.pointerId, () => { clearTimeout(timer); release?.(); release = null; });
   });
-  pad.addEventListener('click', () => { if (held) held = false; else launch(s); });
+  pad.addEventListener('click', () => { if (held) held = false; else launch(s, isSolo(pad)); });
   pad.addEventListener('keydown', () => { held = false; });
   pad.addEventListener('touchmove', e => { if (release) e.preventDefault(); }, { passive: false });
   pad.addEventListener('contextmenu', e => e.preventDefault());
@@ -409,57 +428,261 @@ document.addEventListener('pointerup', keepAwake);
 const refreshOutput = () => { if (location.hash === '#/sortie' && $('#sortie')) outputPage(); };
 let micError = '', micBusy = false;
 function outputPage() {
-  if (main.contains(document.activeElement) && document.activeElement.type === 'range') return;
+  if (main.contains(document.activeElement) && /^(range|select-one)$/.test(document.activeElement.type)) return;
   const desk = window.SoundboardDesktop?.setStartup ? startupPanel() : '';
-  main.replaceChildren(el('div', { class: 'bar' }, el('h1', {}, 'Où jouent tes sons')), el('div', { class: 'outs', id: 'sortie' }, devicesPanel(), micPanel(), desk, keysPanel()));
+  main.replaceChildren(el('div', { class: 'bar' }, el('h1', {}, 'Où jouent tes sons')), el('div', { class: 'outs', id: 'sortie' }, devicesPanel(), aimPanel(), keysPanel(), micPanel(), desk));
 }
-/* ---------- Raccourcis clavier (Extra, app Windows) ----------
-   Gardés sur l'ordinateur, un jeu par compte. L'app les écoute même quand une autre fenêtre est devant. */
+/* ---------- Raccourcis clavier (Extra) ----------
+   Liés au compte : les mêmes sur le site, l'app et le téléphone. Une touche est rangée par sa place sur le clavier.
+   Quand l'app Windows est derrière une autre fenêtre, elle écoute elle-même les touches qui n'empêchent pas d'écrire. */
 const desktopKeys = window.SoundboardDesktop?.setShortcuts;
-let shortcuts = [], refused = new Set();
-const keysName = () => 'sb-raccourcis-' + me.id;
-async function useShortcuts(list) {
+let shortcuts = new Map(), refused = new Set(), heard = new Map();
+async function loadKeys() {
+  const who = me;
+  let list = [];
+  if (who?.plan === 'extra') {
+    list = check(await db.from('shortcuts').select(`key,sound:sounds(${COLS})`).order('key'));
+    // Les raccourcis de l'app 1.4.0 étaient gardés sur l'ordinateur : ils rejoignent le compte une seule fois.
+    const old = store('sb-raccourcis-' + who.id);
+    if (old) {
+      let rows = [];
+      try { rows = JSON.parse(old).map(k => ({ key: fromAccel(k.key), sound_id: k.sound.id })).filter(k => k.key && !list.some(x => x.key === k.key)); } catch {}
+      for (const row of rows) await db.from('shortcuts').insert(row);
+      localStorage.removeItem('sb-raccourcis-' + who.id);
+      if (rows.length) return loadKeys();
+    }
+  }
+  if (who !== me) return;
+  shortcuts = new Map(list.filter(k => k.sound).map(k => [k.key, k.sound]));
+  listen(); refreshOutput(); paintKeys();
+}
+async function setKey(key, s) {
+  check(await (s ? db.from('shortcuts').upsert({ key, sound_id: s.id }, { onConflict: 'user_id,key' }) : db.from('shortcuts').delete().eq('user_id', me.id).eq('key', key)));
+  s ? shortcuts.set(key, s) : shortcuts.delete(key);
+  if (lineUp) line.send({ type: 'broadcast', event: 'raccourcis', payload: {} });
+  listen(); refreshOutput(); paintKeys();
+}
+
+// Nom des touches : celui du vrai clavier si le navigateur le donne, sinon AZERTY pour un appareil en français.
+const AZERTY = { KeyQ: 'A', KeyW: 'Z', KeyA: 'Q', KeyZ: 'W', KeyM: ',', Semicolon: 'M', Comma: ';', Period: ':', Slash: '!', Backquote: '²', Minus: ')', Equal: '=', BracketLeft: '^', BracketRight: '$', Quote: 'ù', Backslash: '*', IntlBackslash: '<' };
+const QWERTY = { Semicolon: ';', Comma: ',', Period: '.', Slash: '/', Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Quote: "'", Backslash: '\\', IntlBackslash: '<' };
+const NAMED = { Space: 'Espace', Enter: 'Entrée', Backspace: '⌫', Insert: 'Inser', Delete: 'Suppr', Home: '↖', End: 'Fin', PageUp: 'Pg ↑', PageDown: 'Pg ↓', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };
+const PADS = { Add: '+', Subtract: '-', Multiply: '*', Divide: '/', Decimal: '.', Enter: '↵' };
+let caps = {};
+if (!onPhone) navigator.keyboard?.getLayoutMap?.().then(m => { caps = Object.fromEntries([...m].map(([c, t]) => [c, t.toUpperCase()])); listen(); paintKeys(); }).catch(() => {});
+function capOf(code) {
+  if (NAMED[code]) return NAMED[code];
+  if (/^Digit/.test(code)) return code.slice(5);
+  if (/^Numpad/.test(code)) return PADS[code.slice(6)] || code.slice(6);
+  return caps[code] || (/^fr(-(FR|BE|LU|MC))?$/i.test(navigator.language) && AZERTY[code]) || QWERTY[code] || code.replace('Key', '');
+}
+const MODS = [['Control', 'Ctrl'], ['Alt', 'Alt'], ['Shift', 'Maj']];
+function showKey(key) {
+  const parts = key.split('+'), code = parts.pop();
+  return [...parts.map(m => MODS.find(x => x[0] === m)[1]), (/^Numpad/.test(code) ? 'Pavé ' : '') + capOf(code)].join(' + ');
+}
+const BINDABLE = /^(Key[A-Z]|Digit\d|Numpad(\d|Add|Subtract|Multiply|Divide|Decimal|Enter)|F([1-9]|1[0-2])|Space|Enter|Backspace|Insert|Delete|Home|End|PageUp|PageDown|Arrow(Up|Down|Left|Right)|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Backquote|Comma|Period|Slash|IntlBackslash)$/;
+const keyOf = e => BINDABLE.test(e.code) ? [e.ctrlKey && 'Control+', e.altKey && 'Alt+', e.shiftKey && 'Shift+', e.code].filter(Boolean).join('') : '';
+
+/* App Windows : F1 à F11, pavé numérique, et Ctrl ou Alt avec une lettre ou un chiffre.
+   Une lettre seule prise partout empêcherait d'écrire dans les autres apps. */
+function toAccel(key) {
+  const parts = key.split('+'), code = parts.pop(), cap = capOf(code);
+  const base = /^F([1-9]|1[01])$/.test(code) ? code : /^Numpad\d$/.test(code) ? 'num' + code.slice(6) : /^(Key|Digit|Semicolon)/.test(code) && /^[A-Z0-9]$/.test(cap) && /Control|Alt/.test(key) ? cap : '';
+  return base && [...parts, base].join('+');
+}
+function fromAccel(accel) {
+  const parts = accel.split('+'), base = parts.pop(), all = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(c => 'Key' + c).concat('Semicolon');
+  const code = /^F\d/.test(base) ? base : /^num/.test(base) ? 'Numpad' + base.slice(3) : /^\d$/.test(base) ? 'Digit' + base : all.find(c => capOf(c) === base);
+  return code ? [...['Control', 'Alt', 'Shift'].filter(m => parts.includes(m)), code].join('+') : '';
+}
+// Devant, la page écoute elle-même : l'appui long marche. Derrière, l'app prend le relais.
+let listenJob = Promise.resolve();
+function listen() {
   if (!desktopKeys) return;
-  if (list) store(keysName(), JSON.stringify(list));
-  shortcuts = [];
-  if (me?.plan === 'extra') try { shortcuts = JSON.parse(store(keysName())) || []; } catch {}
-  refused = new Set(await desktopKeys(shortcuts.map(k => k.key)).catch(() => []));
-  refreshOutput();
+  listenJob = listenJob.then(async () => {
+    heard = new Map([...shortcuts.keys()].map(k => [toAccel(k), k]).filter(x => x[0]));
+    refused = new Set((await desktopKeys([...heard.keys()])).map(a => heard.get(a)));
+    if (document.hasFocus()) await desktopKeys([]);
+  }).catch(console.error);
 }
-window.SoundboardDesktop?.onShortcut?.(key => { const k = shortcuts.find(x => x.key === key); if (k) launch(k.sound); });
-const showKey = key => key.replace('Control', 'Ctrl').replace('Shift', 'Maj').replace(/num(\d)/, 'Pavé $1').replaceAll('+', ' + ');
-// F1 à F11 et le pavé numérique marchent seuls ; une lettre ou un chiffre demande Ctrl ou Alt, pour pouvoir continuer à écrire.
-function keyOf(e) {
-  const mods = [e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift'].filter(Boolean), c = e.keyCode;
-  const base = /^F([1-9]|1[01])$/.test(e.key) ? e.key : /^Numpad\d$/.test(e.code) && c >= 96 ? 'num' + (c - 96) : (c >= 65 && c <= 90) || (c >= 48 && c <= 57) ? String.fromCharCode(c) : '';
-  return !base || (base.length === 1 && !e.ctrlKey && !e.altKey) ? '' : [...mods, base].join('+');
-}
-function askKey(s) {
-  const old = shortcuts.find(k => k.sound.id === s.id), note = el('p', {}, 'Appuie sur la touche à utiliser : F1 à F11, pavé numérique, ou Ctrl / Alt avec une lettre ou un chiffre.');
-  const dlg = $('#dlg-more'), box = el('div', { class: 'key-box', tabindex: 0, role: 'button', 'aria-label': 'Touche du raccourci' }, old ? showKey(old.key) : '…');
-  box.addEventListener('keydown', async e => {
-    if (e.key === 'Tab' || e.key === 'Escape') return;
-    e.preventDefault();
-    const key = keyOf(e);
-    if (!key) return;
-    box.textContent = showKey(key);
-    const { id, title, is_public, audio_path, duration_ms } = s;
-    await useShortcuts([...shortcuts.filter(k => k.key !== key && k.sound.id !== s.id), { key, sound: { id, title, is_public, audio_path, duration_ms } }]);
-    if (refused.has(key)) { note.textContent = 'Cette touche est déjà prise par Windows ou une autre app. Essaies-en une autre.'; await useShortcuts(shortcuts.filter(k => k.key !== key)); return; }
-    dlg.close(); toast(`${showKey(key)} joue maintenant « ${title} ».`);
-  });
-  $('#more-title').textContent = 'Raccourci clavier';
-  $('#more-body').replaceChildren(note, box, old ? el('button', { class: 'btn ghost-dark wide', type: 'button', onclick: async () => { await useShortcuts(shortcuts.filter(k => k !== old)); dlg.close(); toast('Raccourci retiré.'); } }, 'Retirer ce raccourci') : '');
+addEventListener('focus', () => { if (desktopKeys) listenJob = listenJob.then(() => document.hasFocus() && desktopKeys([])).catch(console.error); });
+addEventListener('blur', listen);
+window.SoundboardDesktop?.onShortcut?.(accel => { const s = shortcuts.get(heard.get(accel)); if (s) launch(s); });
+
+const writing = t => t?.closest?.('input:not([type=checkbox],[type=radio],[type=range]), textarea, select, [contenteditable]');
+document.addEventListener('keydown', e => {
+  if (!me || !BINDABLE.test(e.code) || writing(e.target)) return;
+  const dlg = $('#dlg-keys'), open = $$('dialog[open]');
+  if (open.length && (open.length > 1 || open[0] !== dlg)) return;
+  // Entrée et Espace gardent leur rôle quand on se déplace au clavier.
+  if (/^(Enter|Space)$/.test(e.code) && e.target !== document.body && e.target.matches?.(':focus-visible') && e.target !== dlg) return;
+  const key = keyOf(e);
+  if (dlg.open && kb.mode === 'set') { e.preventDefault(); if (!e.repeat) pickKey(key); return; }
+  const s = shortcuts.get(key);
+  if (!s) return;
+  e.preventDefault();
+  if (e.repeat || presses.has(e.code)) return;
+  launch(s);
+  let release = null;
+  const timer = setTimeout(() => { release = hold(s); }, LOOP * 1000);
+  presses.set(e.code, () => { clearTimeout(timer); release?.(); });
+});
+document.addEventListener('keyup', e => { if (presses.has(e.code)) { e.preventDefault(); endPress(e.code); } });
+
+/* Le clavier vu de haut. Chaque rangée : [touche, largeur], en quarts de touche ; sans largeur, 4. */
+const row = text => text.split(' ').map(t => { const [code, w] = t.split(':'); return [code, +w || 4]; });
+const BOARD = {
+  main: [row('Esc:6 F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12:10'), row('Backquote Digit1 Digit2 Digit3 Digit4 Digit5 Digit6 Digit7 Digit8 Digit9 Digit0 Minus Equal Backspace:8'),
+    row('Tab:6 KeyQ KeyW KeyE KeyR KeyT KeyY KeyU KeyI KeyO KeyP BracketLeft BracketRight Enter:6'), row('CapsLock:6 KeyA KeyS KeyD KeyF KeyG KeyH KeyJ KeyK KeyL Semicolon Quote Backslash _:6'),
+    row('Shift:5 IntlBackslash KeyZ KeyX KeyC KeyV KeyB KeyN KeyM Comma Period Slash Shift:11'), row('Control:6 Win:5 Alt:5 Space:28 Win:5 Win:5 Control:6')],
+  nav: [row('_ _ _'), row('Insert Home PageUp'), row('Delete End PageDown'), row('_ _ _'), row('_ ArrowUp _'), row('ArrowLeft ArrowDown ArrowRight')],
+  num: [row('_ _ _ _'), row('_ NumpadDivide NumpadMultiply NumpadSubtract'), row('Numpad7 Numpad8 Numpad9 NumpadAdd'), row('Numpad4 Numpad5 Numpad6 _'), row('Numpad1 Numpad2 Numpad3 NumpadEnter'), row('Numpad0:8 NumpadDecimal _')],
+};
+// Sur téléphone : les touches utiles, assez larges pour le doigt.
+const SMALL = { main: [row('F1 F2 F3 F4 F5 F6'), row('F7 F8 F9 F10 F11 F12'), row('Digit1 Digit2 Digit3 Digit4 Digit5 Digit6 Digit7 Digit8 Digit9 Digit0'), row('KeyQ KeyW KeyE KeyR KeyT KeyY KeyU KeyI KeyO KeyP'), row('KeyA KeyS KeyD KeyF KeyG KeyH KeyJ KeyK KeyL Semicolon'), row('KeyZ KeyX KeyC KeyV KeyB KeyN KeyM Comma Period Slash'), row('Control:6 Alt:6 Shift:6 Space:14')],
+  num: [row('Numpad1 Numpad2 Numpad3 Numpad4 Numpad5'), row('Numpad6 Numpad7 Numpad8 Numpad9 Numpad0')] };
+const small = matchMedia('(max-width:900px)');
+small.addEventListener('change', () => paintKeys());
+const kb = { mode: 'play', mods: new Set(), key: '', sound: null };
+const withMods = code => [...['Control', 'Alt', 'Shift'].filter(m => kb.mods.has(m)), code].join('+');
+
+function openKeys(s = null) {
+  if (needAccount()) return;
+  if (me.plan !== 'extra') {
+    confirmBox('Raccourcis clavier', ['Avec la formule ', el('b', {}, 'Extra'), ', chaque touche de ton clavier peut lancer un son, sur le site, dans l\'app et sur ton téléphone.'], 'Voir les formules', 'Plus tard').then(yes => { if (yes) location.hash = '#/premium'; });
+    return;
+  }
+  Object.assign(kb, { mode: s || !shortcuts.size ? 'set' : 'play', key: '', sound: s });
+  kb.mods.clear(); paintKeys(true);
+  const dlg = $('#dlg-keys');
   if (!dlg.open) dlg.showModal();
-  box.focus();
+  dlg.focus();
+}
+// Choisir une touche : pour le son demandé, ou pour ouvrir la liste des sons.
+async function pickKey(key) {
+  if (!key) return;
+  const parts = key.split('+'); parts.pop(); kb.mods = new Set(parts);
+  if (kb.sound) {
+    const s = kb.sound, old = shortcuts.get(key);
+    kb.sound = null; kb.mode = 'play';
+    try { await setKey(key, s); toast(`${showKey(key)} joue maintenant « ${s.title} »` + (old && old.id !== s.id ? `, à la place de « ${old.title} ».` : '.')); } catch (e) { toast(explain(e)); }
+    return;
+  }
+  kb.key = kb.key === key ? '' : key; paintKeys();
+  if (kb.key) $('#key-side').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+function keyCap([code, w]) {
+  const at = `grid-column:span ${w}`;
+  if (code === '_') return el('span', { style: at });
+  const mod = MODS.find(m => m[0] === code);
+  if (mod) return el('button', { class: 'key mod', style: at, type: 'button', 'aria-pressed': String(kb.mods.has(code)), onclick: () => { kb.mods.has(code) ? kb.mods.delete(code) : kb.mods.add(code); kb.key = ''; paintKeys(); } }, el('b', {}, mod[1]));
+  if (!BINDABLE.test(code)) return el('span', { class: 'key off', style: at, 'aria-hidden': 'true' }, el('b', {}, { Esc: 'Échap', Tab: 'Tab', CapsLock: 'Verr' }[code] || ''));
+  const key = withMods(code), s = shortcuts.get(key), play = kb.mode === 'play';
+  const cap = el('button', { class: 'key' + (s ? ' c-' + s.color + ' used' : '') + (code === 'Enter' ? ' tall' : ''), style: at, type: 'button', title: s ? `${showKey(key)} : ${s.title}` : showKey(key), 'aria-label': s ? `${showKey(key)} : ${s.title}` : showKey(key), 'data-id': play && s ? s.id : null, 'aria-pressed': play ? null : String(kb.key === key) },
+    el('b', {}, capOf(code)), s ? el('small', {}, s.title) : '');
+  if (!play) cap.addEventListener('click', () => pickKey(key));
+  else if (s) { pressable(cap, s); if (playing.has(s.id)) cap.classList.add('playing'); }
+  else cap.addEventListener('click', () => toast(`${showKey(key)} n'a pas encore de son. Clique sur « Choisir les sons » pour en mettre un.`));
+  return cap;
+}
+let sideFor;
+function paintKeys(fresh) {
+  const dlg = $('#dlg-keys');
+  if (!fresh && !dlg.open) return;
+  const board = small.matches ? SMALL : BOARD;
+  $('#key-head').replaceChildren(
+    tabs([['play', 'Jouer'], ['set', 'Choisir les sons']], kb.mode, m => { kb.mode = m; kb.key = ''; kb.sound = null; paintKeys(); }),
+    el('p', {}, ...[].concat(kb.sound ? ['Appuie sur une touche pour ', el('b', {}, kb.sound.title), '.'] : kb.mode === 'set' ? (kb.key ? ['Quel son pour ', el('b', {}, showKey(kb.key)), ' ?'] : 'Clique sur une touche, puis choisis son son.') : onPhone ? 'Une touche joue son son. Reste appuyé pour répéter le début.' : 'Clique sur une touche ou appuie dessus sur ton clavier. Reste appuyé pour répéter le début du son.')));
+  const at = document.activeElement?.closest?.('#key-board') && document.activeElement.title;
+  $('#key-board').replaceChildren(...Object.entries(board).map(([name, rows]) => el('div', { class: 'kb ' + name }, name === 'num' && small.matches ? el('small', {}, 'Pavé numérique') : '', ...rows.map(r => el('div', { class: 'kr', style: `grid-template-columns:repeat(${r.reduce((n, k) => n + k[1], 0)},minmax(0,1fr))` }, ...r.map(keyCap))))));
+  if (at) $$('.key', $('#key-board')).find(k => k.title === at)?.focus({ preventScroll: true });
+  const want = kb.mode === 'set' && kb.key ? kb.key : '';
+  if (want && sideFor === want && !fresh) return;
+  sideFor = want;
+  const side = $('#key-side');
+  if (want) {
+    const cur = shortcuts.get(want);
+    side.replaceChildren(cur ? el('div', { class: 'dev' }, el('kbd', {}, showKey(want)), el('span', {}, cur.title), el('button', { class: 'link', type: 'button', onclick: () => { kb.key = ''; setKey(want).catch(e => toast(explain(e))); } }, 'Retirer')) : '',
+      ...browse(s => [el('button', { class: 'btn red wide', type: 'button', onclick: async () => {
+        kb.key = '';
+        try { await setKey(want, s); toast(`${showKey(want)} joue maintenant « ${s.title} ».`); } catch (e) { toast(explain(e)); }
+      } }, 'Choisir')], true));
+    return;
+  }
+  side.replaceChildren(...(shortcuts.size ? [el('h3', {}, shortcuts.size > 1 ? `Tes ${shortcuts.size} raccourcis` : 'Ton raccourci'), el('div', { class: 'key-list' }, ...[...shortcuts].map(([key, s]) => el('div', { class: 'dev' }, el('kbd', {}, showKey(key)),
+    el('span', {}, s.title, refused.has(key) ? el('small', {}, 'Prise par une autre app : elle marche seulement quand Soundboard est devant') : ''), el('button', { class: 'link', type: 'button', onclick: () => setKey(key).catch(e => toast(explain(e))) }, 'Retirer'))))] : []),
+    el('small', {}, onPhone ? 'Tes raccourcis sont les mêmes sur ton ordinateur.' : "Les touches marchent quand le site ou l'app est devant. Avec l'app Windows, F1 à F11, le pavé numérique, et Ctrl ou Alt avec une lettre marchent aussi pendant un jeu."));
 }
 function keysPanel() {
-  if (onPhone || me?.plan !== 'extra') return '';
-  const box = el('section', { class: 'panel' }, el('h2', {}, 'Raccourcis clavier'));
-  if (!desktopKeys) { box.append(el('p', {}, "Avec l'app Windows à jour (version 1.4), une touche lance un son, même pendant un jeu."), el('a', { class: 'btn red', href: '#/app' }, "Voir l'app")); return box; }
-  box.append(el('p', {}, 'Pour en ajouter un, clique sur les trois points sous un son, puis sur « Raccourci clavier ». Il marche même quand une autre fenêtre est devant.'),
-    ...shortcuts.map(k => el('div', { class: 'dev' }, el('kbd', {}, showKey(k.key)), el('span', {}, k.sound.title, refused.has(k.key) ? el('small', {}, 'Touche déjà prise par une autre app') : ''),
-      el('button', { class: 'link', type: 'button', onclick: () => useShortcuts(shortcuts.filter(x => x !== k)) }, 'Retirer'))));
+  if (!me) return '';
+  const extra = me.plan === 'extra', n = shortcuts.size;
+  return el('section', { class: 'panel' }, el('h2', {}, 'Raccourcis clavier'),
+    el('p', {}, !extra ? "Avec la formule Extra, une touche lance un son. Tes raccourcis te suivent sur le site, l'app et le téléphone." : n ? `${n} touche${n > 1 ? 's lancent' : ' lance'} un son. Tes raccourcis sont les mêmes sur tous tes appareils.` : "Choisis une touche, puis le son qu'elle lance. Tes raccourcis te suivent sur le site, l'app et le téléphone."),
+    el('button', { class: 'btn red wide', type: 'button', onclick: () => openKeys() }, 'Ouvrir le clavier'));
+}
+
+/* ---------- Jouer aussi chez ses amis ---------- */
+let choices = 0; // un choix fait pendant une lecture n'est pas écrasé par elle
+let aims = new Map(), dnd = false, told = new Set();
+const friendDevs = new Map();
+const aimed = () => realFriends().filter(f => aims.get(f.id)?.active);
+const names = list => list.map(f => f.username).join(', ').replace(/, ([^,]*)$/, ' et $1');
+// phase : play, down (appui long), up (relâché). Renvoie vrai si le son est parti.
+async function atFriends(s, phase) {
+  if (!me || !limits().chez || !aimed().length) return false;
+  if (!s.is_public) { if (phase !== 'up') toast('Ce son est privé : il ne joue pas chez tes amis.'); return false; }
+  try {
+    const missed = check(await db.rpc('launch_aimed', { sound: s.id, phase })).filter(n => !told.has(n));
+    if (missed.length) { missed.forEach(n => told.add(n)); toast(`Pas joué chez ${names(missed.map(username => ({ username })))} : sons surprise coupés ou mode Ne pas déranger.`); }
+    return true;
+  } catch (e) { if (!/lancer_vite/.test(e.message)) toast(explain(e)); return false; }
+}
+async function aim(f, active, device = null) {
+  const old = aims.get(f.id); choices++;
+  aims.set(f.id, { active, device }); told.delete(f.username); paintAims();
+  try { check(await db.rpc('aim_friend', { other: f.id, checked: active, dev: device })); if (lineUp) line.send({ type: 'broadcast', event: 'amis', payload: {} }); }
+  catch (e) { old ? aims.set(f.id, old) : aims.delete(f.id); toast(explain(e)); }
+  choices++; paintAims(); refreshOutput();
+}
+async function setDnd(on) {
+  dnd = on; choices++; paintAims(); refreshOutput();
+  try { check(await db.from('settings').upsert({ user_id: me.id, quiet: on })); if (lineUp) line.send({ type: 'broadcast', event: 'amis', payload: {} }); }
+  catch (e) { dnd = !on; toast(explain(e)); paintAims(); refreshOutput(); return; }
+  choices++;
+  toast(on ? 'Ne pas déranger activé : aucun ami ne peut lancer de son chez toi.' : 'Tes amis peuvent de nouveau lancer des sons chez toi.');
+}
+const dndButton = () => el('button', { class: 'btn dnd ' + (dnd ? 'red' : 'ghost-dark'), type: 'button', 'aria-pressed': String(dnd), onclick: () => setDnd(!dnd) }, dnd ? 'Ne pas déranger : activé' : 'Ne pas déranger');
+// Bandeau sous l'en-tête : on voit toujours si un clic part chez quelqu'un.
+function paintAims() {
+  const list = me && limits().chez ? aimed() : [], box = $('#aims');
+  box.replaceChildren(
+    ...(list.length ? [el('span', {}, 'Tes sons jouent aussi chez ', el('b', {}, list.length > 4 ? `${list.length} amis` : names(list)), '.'),
+      el('a', { href: '#/sortie' }, 'Modifier'), el('button', { type: 'button', onclick: async () => { for (const f of aimed()) await aim(f, false, aims.get(f.id).device); } }, 'Arrêter')] : []),
+    ...(me && dnd ? [el('span', {}, el('b', {}, 'Ne pas déranger'), ' est activé.'), el('button', { type: 'button', onclick: () => setDnd(false) }, 'Désactiver')] : []));
+  box.hidden = !box.childElementCount;
+  $('#dnd')?.replaceChildren(dndButton());
+}
+function aimPanel() {
+  if (!me) return '';
+  const list = realFriends(), max = limits().chez, box = el('section', { class: 'panel' }, el('h2', {}, 'Chez quels amis ?'));
+  if (!max) box.append(el('p', {}, "Avec Premium ou Extra, coche des amis : les sons que tu lances jouent aussi chez eux, par surprise."), el('a', { class: 'btn red wide', href: '#/premium' }, 'Voir les formules'));
+  else if (!list.length) box.append(el('p', {}, "Coche des amis pour que tes sons jouent aussi chez eux. Tu n'as pas encore d'ami."), el('a', { class: 'btn red wide', href: '#/amis' }, 'Ajouter un ami'));
+  else {
+    const n = aimed().length;
+    box.append(el('p', {}, 'Chaque son public que tu lances joue aussi chez les amis cochés. ', el('b', {}, `${n} sur ${max}`), max === 10 ? '. Le son part sur leur appareil connecté, ou le plus utilisé des appareils connectés.' : '. Tu peux choisir leur appareil.'));
+    for (const f of list) {
+      const a = aims.get(f.id) || {}, row = el('div', { class: 'dev' }, el('label', {}, el('input', { type: 'checkbox', checked: a.active ? '' : null, onchange: e => aim(f, e.target.checked, a.device || null) }), nick(f)));
+      if (max === 50) {
+        const pick = el('select', { 'aria-label': `Appareil de ${f.username}`, onchange: e => { e.target.blur(); aim(f, true, e.target.value || null); } });
+        const fill = () => pick.replaceChildren(el('option', { value: '' }, 'Son appareil le plus utilisé'), ...(friendDevs.get(f.id) || []).map(d => el('option', { value: d.id, selected: d.id === a.device ? '' : null }, d.name)));
+        fill(); row.append(pick);
+        if (!friendDevs.has(f.id)) { friendDevs.set(f.id, []); db.rpc('friend_devices', { other: f.id }).then(check).then(d => { friendDevs.set(f.id, d); fill(); }).catch(console.error); }
+      }
+      box.append(row);
+    }
+  }
+  box.append(el('h3', {}, 'Et chez toi ?'), el('p', {}, 'En mode Ne pas déranger, aucun ami ne peut lancer de son sur tes appareils.'), dndButton());
   return box;
 }
 function startupPanel() {
@@ -498,7 +721,7 @@ function devicesPanel() {
         refreshOutput();
       } }, 'Oublier')));
   }
-  box.append(el('label', { class: 'set chk' }, el('input', { type: 'checkbox', checked: calm() ? null : '', onchange: e => store('sb-calme', e.target.checked ? '0' : '1') }), " Laisser mes amis lancer des sons sur cet appareil"));
+  box.append(el('label', { class: 'set chk' }, el('input', { type: 'checkbox', checked: calm() ? null : '', onchange: e => { store('sb-calme', e.target.checked ? '0' : '1'); showUp(); } }), " Laisser mes amis lancer des sons sur cet appareil"));
   box.append(el('small', {}, "Pour ajouter un appareil, ouvre le site ou l'app dessus avec le même compte. Il doit rester ouvert pour jouer les sons." + (onPhone ? " Si ce téléphone est coché, il joue aussi écran éteint ou quand tu utilises une autre app, tant que tu ne fermes pas la page." : '')));
   return box;
 }
@@ -588,7 +811,7 @@ async function loadMe(user) {
   }
   showAccount();
   $('[data-nav=signalements]').hidden = !admin; showPending();
-  connectLine().catch(console.error); useShortcuts().catch(console.error);
+  connectLine().catch(console.error); loadKeys().catch(console.error);
 }
 // Le pseudo prend l'effet de la formule, partout où il s'affiche.
 // Le grade admin passe avant la formule : même taille que l'Extra, en rubis.
@@ -758,7 +981,7 @@ async function render() {
   document.body.classList.toggle('solo', cur === 'liste' && !!me);
   try {
     if (text) { main.replaceChildren(text.content.cloneNode(true)); if (page === 'premium') showPlans(); scrollTo(0, 0); }
-    else if (cur === 'sortie') { outputPage(); if (window.SoundboardDesktop && !mic.cables.length) listAudio().then(() => mic.cables.length && refreshOutput()).catch(() => {}); }
+    else if (cur === 'sortie') { friendDevs.clear(); outputPage(); if (window.SoundboardDesktop && !mic.cables.length) listAudio().then(() => mic.cables.length && refreshOutput()).catch(() => {}); }
     else if (cur === 'signalements') await reportsPage(stale);
     else if (cur === 'accueil') await home(stale);
     else if (cur === 'podium') await podiumPage(stale);
@@ -794,7 +1017,7 @@ async function choosePlan(plan) {
   choosing = true;
   try {
     check(await db.rpc('choose_plan', { p: plan }));
-    me.plan = plan; showAccount(); showPlans(); useShortcuts().catch(console.error);
+    me.plan = plan; showAccount(); showPlans(); paintAims(); loadKeys().catch(console.error);
     toast(`Formule ${PLANS[plan].nom} activée.`);
   } catch (e) { toast(explain(e)); }
   choosing = false;
@@ -853,7 +1076,8 @@ function listTop() {
     el('button', { class: 'btn ghost-dark', type: 'button', onclick: () => { tab = 'tout'; location.hash = '#/'; } }, 'Quitter ma liste'),
     el('div', { class: 'picks' },
       el('button', { type: 'button', class: pending ? 'live' : '', 'aria-pressed': String(mine), onclick: go(tab === 'propositions' ? 'propositions' : 'miens') }, 'Mes créations'),
-      el('button', { type: 'button', 'aria-pressed': String(tab === 'favoris'), onclick: go('favoris') }, 'Mes favoris')));
+      el('button', { type: 'button', 'aria-pressed': String(tab === 'favoris'), onclick: go('favoris') }, 'Mes favoris'),
+      el('button', { type: 'button', onclick: () => openKeys() }, 'Raccourcis')));
 }
 const plusPad = (text, onclick, cls = '') => el('button', { class: 'plus ' + cls, type: 'button', onclick }, el('b', { 'aria-hidden': 'true' }, '+'), text);
 async function listPage(stale) {
@@ -904,7 +1128,7 @@ function openMore(s, star) {
   body.replaceChildren(
     el('button', { class: 'btn yellow wide edit on-tel', type: 'button', onclick: () => { $('#dlg-more').close(); star.click(); } }, favs.has(s.id) ? 'Retirer des favoris' : 'Mettre en favori'),
     el('button', { class: 'btn yellow wide edit', type: 'button', onclick: () => downloadSound(s) }, 'Télécharger le son'),
-    desktopKeys && me?.plan === 'extra' ? el('button', { class: 'btn yellow wide edit', type: 'button', onclick: () => askKey(s) }, 'Raccourci clavier') : '',
+    me ? el('button', { class: 'btn yellow wide edit', type: 'button', onclick: () => { $('#dlg-more').close(); openKeys(s); } }, 'Raccourci clavier') : '',
     me && s.is_public ? el('button', { class: 'btn yellow wide edit', type: 'button', onclick: () => sendToFriend(s) }, 'Lancer ou envoyer à un ami') : '',
     me?.id !== s.user_id ? el('button', { class: 'btn yellow wide edit on-tel', type: 'button', onclick: () => { $('#dlg-more').close(); askFriend({ id: s.user_id, ...s.author }); } }, friendState(s.user_id)) : '',
     me?.id === s.user_id ? el('button', { class: 'btn yellow wide edit', type: 'button', onclick: () => { $('#dlg-more').close(); editSound(s); } }, 'Modifier ce son') : '',
@@ -949,24 +1173,27 @@ async function removeSound(s) {
 
 /* ---------- Amis ----------
    Seuls deux amis peuvent s'écrire ; la base l'impose et prévient les appareils en direct. */
-let friends = [], blocked = [], unread = new Map(), reached = new Set(), chatWith = null, chatFirst = null, chatLast = 0, chatJob = Promise.resolve();
+let friends = [], blocked = [], unread = new Map(), chatWith = null, chatFirst = null, chatLast = 0, chatJob = Promise.resolve();
 const realFriends = () => friends.filter(f => f.accepted);
-async function loadFriends() {
-  const who = me;
-  if (!who) { friends = []; blocked = []; unread = new Map(); reached = new Set(); showUnread(); return; }
-  const [f, b, u, r] = await Promise.all([
+async function loadFriends(news = false) {
+  const who = me, turn = choices, known = new Set(friends.map(f => f.id));
+  if (!who) { friends = []; blocked = []; unread = new Map(); aims = new Map(); dnd = false; showUnread(); paintAims(); return; }
+  const [f, b, u, r, q] = await Promise.all([
     db.from('friendships').select('sender,accepted,mute_sender,mute_receiver,a:profiles!friendships_sender_fkey(id,username,plan,grade),b:profiles!friendships_receiver_fkey(id,username,plan,grade)').then(check),
     db.from('blocks').select('who:profiles!blocks_blocked_fkey(id,username)').then(check),
     every(() => db.from('messages').select('sender').eq('receiver', who.id).is('read_at', null).order('id')),
-    db.from('launch_friends').select('friend').then(check),
+    db.from('launch_friends').select('friend,active,device').then(check),
+    db.from('settings').select('quiet').then(check),
   ]);
   if (who !== me) return;
   friends = f.map(x => ({ ...(x.a.id === who.id ? x.b : x.a), accepted: x.accepted, asked: x.sender === who.id, muted: x.sender === who.id ? x.mute_sender : x.mute_receiver }))
     .sort((x, y) => x.username.localeCompare(y.username, 'fr'));
-  blocked = b.map(x => x.who); reached = new Set(r.map(x => x.friend));
+  blocked = b.map(x => x.who); if (turn === choices) { aims = new Map(r.map(x => [x.friend, x])); dnd = !!q[0]?.quiet; }
   unread = new Map();
   u.forEach(x => unread.set(x.sender, (unread.get(x.sender) || 0) + 1));
-  showUnread(); paintFriends();
+  showUnread(); paintFriends(); paintAims(); refreshOutput();
+  const asks = news && friends.find(f => !f.accepted && !f.asked && !known.has(f.id));
+  if (asks) toast(`${asks.username} te demande en ami.`, el('button', { type: 'button', onclick: () => { $('#toast').classList.remove('on'); askFriend(asks); } }, 'Répondre'));
 }
 function showUnread() {
   $('[data-nav=amis]').classList.toggle('live', unread.size > 0 || friends.some(f => !f.accepted && !f.asked));
@@ -977,7 +1204,7 @@ async function onMessage({ sender, receiver }) {
   const other = sender === me.id ? receiver : sender;
   if (chatWith === other && $('#chat') && !document.hidden) return loadChat();
   await loadFriends();
-  if (sender !== me.id) toast(`Nouveau message de ${friends.find(f => f.id === sender)?.username || 'un ami'}.`);
+  if (sender !== me.id && !dnd) toast(`Nouveau message de ${friends.find(f => f.id === sender)?.username || 'un ami'}.`);
 }
 const act = run => async e => {
   const b = e.currentTarget; b.disabled = true;
@@ -991,14 +1218,15 @@ async function friendsPage(id, stale) {
   if (!$('#friends')) {
     const form = el('form', { class: 'add-friend' },
       el('label', {}, 'Ajouter un ami', el('input', { name: 'pseudo', placeholder: 'Son pseudo', maxlength: 20, required: '', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' })),
-      el('small', {}, "Entre amis, avec Premium ou Extra, chacun peut lancer des sons par surprise sur les appareils de l'autre. Ça se coupe quand on veut."),
+      el('small', {}, "Un ami en Premium ou Extra peut lancer des sons chez toi sans que tu t'y attendes."),
       el('p', { class: 'error', role: 'alert' }), el('button', { class: 'btn red wide' }, 'Envoyer la demande'));
     onSubmit(form, async f => {
-      const r = check(await db.rpc('ask_friend', { name: f.pseudo.value.trim() }));
-      f.reset(); toast(r === 'ami' ? 'Vous êtes maintenant amis.' : 'Demande envoyée.');
-      await loadFriends();
+      const name = f.pseudo.value.trim(), p = check(await db.from('profiles').select('id,username,plan,grade').ilike('username', name.replace(/[\\%_]/g, '\\$&')).maybeSingle());
+      if (!p) throw new Error('ami_inconnu');
+      if (p.id === me.id) throw new Error('ami_soi');
+      if (await askFriend(p)) f.reset();
     });
-    main.replaceChildren(el('h1', { class: 'page-title' }, 'Amis'),
+    main.replaceChildren(el('div', { class: 'bar' }, el('h1', {}, 'Amis'), el('span', { id: 'dnd' }, dndButton())),
       el('div', { id: 'friends' }, el('section', { class: 'panel' }, form, el('div', { id: 'friend-list' })), el('section', { id: 'chat-box', class: 'panel' })));
   }
   await loadFriends();
@@ -1052,7 +1280,7 @@ function openChat(f) {
   });
   box.replaceChildren(
     el('div', { class: 'chat-top' }, el('a', { class: 'btn ghost-dark back', href: '#/amis' }, 'Retour'), playerLink(f), rankTag(f), icon('more', "Plus d'options", () => friendMenu(f))),
-    el('div', { id: 'chat', role: 'log', tabindex: 0, 'aria-label': 'Messages avec ' + f.username }), form);
+    el('div', { id: 'chat', 'data-solo': '', role: 'log', tabindex: 0, 'aria-label': 'Messages avec ' + f.username }), form);
   loadChat().catch(e => toast(explain(e)));
 }
 // Lance un son sur les appareils d'un ami, sans le prévenir avant. La base vérifie la formule et l'accord.
@@ -1062,19 +1290,38 @@ async function surprise(f, s) {
     return false;
   }
   check(await db.rpc('launch_sound', { other: f.id, sound: s.id }));
-  reached.add(f.id);
   return true;
 }
 const calm = () => store('sb-calme') === '1';
-function onSurprise({ sender, username, sound }) {
-  if (calm() || !player || friends.find(f => f.id === sender)?.muted) return;
-  // Comme pour tes propres sons : les appareils cochés s'ils sont là, sinon tous ceux qui sont ouverts.
-  const on = devices.filter(d => d.plays && (d.id === DEVICE || online.has(d.id)));
-  if (on.length && !on.some(d => d.id === DEVICE)) return;
-  const s = { ...sound, id: 'ami-' + sound.id };
-  play(s);
+// Le premier du classement joue et le confirme aux autres. S'il vient d'être fermé, le suivant prend le relais.
+const taken = new Map();
+// Un seul appareil joue : celui que l'ami a choisi s'il est ouvert, sinon le plus utilisé de ceux qui le sont.
+function rankFor(device) {
+  const all = new Map(Object.entries(line?.presenceState() || {}).map(([id, tabs]) => [id, { id, uses: Math.max(...tabs.map(t => t.uses || 0)), calm: tabs.some(t => t.calm) }]));
+  for (const [id, state] of fresh) if (Date.now() - state.at < 15000) all.set(id, state); else fresh.delete(id);
+  all.set(DEVICE, { id: DEVICE, ...JSON.parse(shown || '{"uses":0}') });
+  const up = [...all.values()].filter(d => !d.calm && !d.gone);
+  return up.sort((a, b) => (b.id === device) - (a.id === device) || b.uses - a.uses || (a.id < b.id ? -1 : 1)).findIndex(d => d.id === DEVICE);
+}
+async function onSurprise({ sender, username, sound, phase = 'play', device }) {
+  if (!player) return;
+  const s = { ...sound, id: 'ami-' + sound.id }, key = sender + sound.id, held = remoteHolds.get(key);
+  const end = () => { clearTimeout(remoteHolds.get(key)); remoteHolds.delete(key); finish(s); };
+  if (phase === 'up') { if (held) end(); return; }
+  if (calm() || dnd || friends.find(f => f.id === sender)?.muted) return;
+  const rank = rankFor(device), since = Date.now();
+  if (rank < 0) return;
+  if (rank) {
+    await new Promise(done => setTimeout(done, rank * 700));
+    if ((taken.get(key) || 0) >= since - 300) return;
+    phase = 'play'; // le relâchement a pu passer entre-temps
+  }
+  play(s, phase === 'down');
+  // Sans nouvelle du relâchement, la boucle s'arrête seule.
+  if (phase === 'down') { clearTimeout(held); remoteHolds.set(key, setTimeout(end, 10000)); }
   if (ctx.state !== 'running') { toast(`${username} t'a lancé un son. Clique une fois sur la page pour entendre les prochains.`); return; }
-  toast(`${username} a lancé « ${sound.title} » chez toi.`, el('button', { type: 'button', onclick: () => { asked.set(s.id, (asked.get(s.id) || 0) + 1); stop(s.id); $('#toast').classList.remove('on'); } }, 'Couper'));
+  if (lineUp) line.send({ type: 'broadcast', event: 'pris', payload: { key } });
+  toast(`${username} a lancé « ${sound.title} » chez toi.`, el('button', { type: 'button', onclick: () => { clearTimeout(remoteHolds.get(key)); remoteHolds.delete(key); asked.set(s.id, (asked.get(s.id) || 0) + 1); stop(s.id); $('#toast').classList.remove('on'); } }, 'Couper'));
 }
 function friendMenu(f) {
   const close = run => async () => { $('#dlg-more').close(); try { await run(); } catch (e) { toast(explain(e)); } };
@@ -1084,10 +1331,7 @@ function friendMenu(f) {
       check(await db.rpc('mute_friend', { other: f.id, quiet: !f.muted })); f.muted = !f.muted;
       toast(f.muted ? `${f.username} ne peut plus lancer de son chez toi.` : `${f.username} peut de nouveau lancer des sons chez toi.`);
     }) }, f.muted ? 'Accepter ses sons surprise' : 'Couper ses sons surprise'),
-    reached.has(f.id) ? el('button', { class: 'btn ghost-dark wide', type: 'button', onclick: close(async () => {
-      check(await db.from('launch_friends').delete().eq('user_id', me.id).eq('friend', f.id)); reached.delete(f.id);
-      toast(`Place libérée. Tu lances tes sons chez ${reached.size} ami${reached.size > 1 ? 's' : ''} sur ${limits().chez}.`);
-    }) }, 'Ne plus lancer mes sons chez cet ami') : '',
+    limits().chez ? el('button', { class: 'btn ghost-dark wide', type: 'button', onclick: close(async () => { const a = aims.get(f.id); await aim(f, !a?.active, a?.device || null); }) }, aims.get(f.id)?.active ? 'Ne plus jouer mes sons chez cet ami' : 'Jouer aussi mes sons chez cet ami') : '',
     el('button', { class: 'btn red wide', type: 'button', onclick: close(async () => {
       if (!await confirmBox(`Retirer ${f.username} de tes amis ?`, 'Vos messages seront effacés pour vous deux.', 'Oui, retirer')) return;
       await dropFriend(f.id); location.hash = '#/amis';
@@ -1136,33 +1380,40 @@ function bubble(m) {
 }
 
 /* Choisir un son à envoyer : seulement des sons publics, que l'autre peut entendre. */
-function pickSound(f) {
+// Liste de sons avec recherche et onglets. buttons(s) donne les boutons sous chaque son ; all ajoute ses sons privés.
+function browse(buttons, all = false) {
   let from = favs.size ? 'favoris' : 'tous', text = '', turn = 0, timer;
-  const grid = el('div', { class: 'grid' }), bar = el('div'), dlg = $('#dlg-pick');
+  const grid = el('div', { class: 'grid' }), bar = el('div');
   async function show() {
     const mine = ++turn;
     bar.replaceChildren(tabs([['favoris', 'Favoris'], ['miens', 'Mes créations'], ['tous', 'Tous']], from, k => { from = k; show(); }));
     try {
       const like = '%' + text.replace(/[\\%_]/g, '\\$&') + '%';
-      let q = from === 'favoris' ? db.from('favorites').select(`created_at,sounds!inner(${COLS})`).eq('sounds.is_public', true) : db.from('sounds').select(COLS).eq('is_public', true);
+      let q = from === 'favoris' ? db.from('favorites').select(`created_at,sounds!inner(${COLS})`) : db.from('sounds').select(COLS);
+      if (!all || from === 'tous') q = q.eq(from === 'favoris' ? 'sounds.is_public' : 'is_public', true);
       if (from === 'miens') q = q.eq('user_id', me.id);
       if (text) q = q.ilike(from === 'favoris' ? 'sounds.title' : 'title', like);
       if (from === 'tous') q = q.order('score', { ascending: false });
       const list = check(await q.order('created_at', { ascending: false }).limit(PAGE)).map(x => x.sounds || x);
       if (mine !== turn) return;
-      grid.replaceChildren(...list.map(s => el('div', { class: 'card' }, soundPad(s), timeOf(s), el('button', { class: 'btn red wide', type: 'button', onclick: async e => {
-        const b = e.currentTarget; b.disabled = true;
-        try { if (await surprise(f, s)) toast(`Son lancé chez ${f.username}.`); } catch (x) { toast(explain(x)); }
-        setTimeout(() => { b.disabled = false; }, 2000);
-      } }, 'Lancer'), el('button', { class: 'btn ghost-dark wide', type: 'button', onclick: async e => {
-        const b = e.currentTarget; b.disabled = true;
-        try { await sendMessage(f, { sound_id: s.id }); dlg.close(); toast('Son envoyé.'); } catch (x) { b.disabled = false; toast(explain(x)); }
-      } }, 'Envoyer'))));
-      if (!list.length) grid.replaceChildren(el('p', {}, text ? 'Aucun son trouvé.' : 'Aucun son public ici.'));
+      grid.replaceChildren(...list.map(s => el('div', { class: 'card' }, soundPad(s), timeOf(s), ...buttons(s))));
+      if (!list.length) grid.replaceChildren(el('p', {}, text ? 'Aucun son trouvé.' : from === 'favoris' ? "Tu n'as pas encore de favori." : 'Aucun son ici.'));
     } catch (e) { if (mine === turn) grid.replaceChildren(el('p', {}, explain(e))); }
   }
-  $('#pick-body').replaceChildren(el('input', { class: 'search', type: 'search', placeholder: 'Chercher un son', 'aria-label': 'Chercher un son', oninput: e => { text = e.target.value.trim(); clearTimeout(timer); timer = setTimeout(show, 250); } }), bar, grid);
-  show(); dlg.showModal();
+  show();
+  return [el('input', { class: 'search', type: 'search', placeholder: 'Chercher un son', 'aria-label': 'Chercher un son', oninput: e => { text = e.target.value.trim(); clearTimeout(timer); timer = setTimeout(show, 250); } }), bar, grid];
+}
+function pickSound(f) {
+  const dlg = $('#dlg-pick');
+  $('#pick-body').replaceChildren(...browse(s => [el('button', { class: 'btn red wide', type: 'button', onclick: async e => {
+    const b = e.currentTarget; b.disabled = true;
+    try { if (await surprise(f, s)) toast(`Son lancé chez ${f.username}.`); } catch (x) { toast(explain(x)); }
+    setTimeout(() => { b.disabled = false; }, 2000);
+  } }, 'Lancer'), el('button', { class: 'btn ghost-dark wide', type: 'button', onclick: async e => {
+    const b = e.currentTarget; b.disabled = true;
+    try { await sendMessage(f, { sound_id: s.id }); dlg.close(); toast('Son envoyé.'); } catch (x) { b.disabled = false; toast(explain(x)); }
+  } }, 'Envoyer')]));
+  dlg.showModal();
 }
 async function sendToFriend(s) {
   $('#more-title').textContent = 'Chez un ami';
@@ -1281,16 +1532,25 @@ function friendIcon(s) {
   b.dataset.friend = s.user_id; b.title = friendState(s.user_id);
   return b;
 }
+// Ce que l'autre pourra faire chez toi, selon sa formule.
+function powers(p) {
+  const text = { extra: ["Des sons surprise, n'importe quand", `${p.username} a la formule Extra : ce compte peut lancer des sons chez toi sans prévenir, voir le nom de tes appareils et choisir lequel joue.`],
+    premium: ["Des sons surprise, n'importe quand", `${p.username} a la formule Premium : ce compte peut lancer des sons chez toi sans prévenir, sur l'appareil que tu utilises le plus.`] }[p.plan]
+    || ['Pas de sons surprise pour le moment', `${p.username} a la formule Gratuite. Avec Premium ou Extra, ce compte pourrait lancer des sons chez toi sans prévenir.`];
+  return el('span', { class: 'powers' }, el('b', {}, text[0]), text[1], el('small', {}, 'Tu peux tout couper avec « Ne pas déranger », ou seulement ses sons.'));
+}
 async function askFriend(p) {
   if (needAccount()) return;
   const f = friends.find(x => x.id === p.id);
   if (f?.accepted) { location.hash = '#/amis/' + p.id; return; }
   if (f?.asked) { toast(`Ta demande attend la réponse de ${p.username}.`); return; }
-  if (!await confirmBox(f ? 'Accepter sa demande ?' : 'Envoyer une demande d\'ami ?', f ? [nick(p), ' veut devenir ton ami. Vous pourrez vous écrire, vous envoyer des sons et en lancer par surprise sur les appareils de l\'autre. Tu peux couper ses sons surprise quand tu veux.'] : ['Si ', nick(p), ' accepte, vous pourrez vous écrire, vous envoyer des sons et en lancer par surprise sur les appareils de l\'autre.'], f ? 'Oui, accepter' : 'Oui, envoyer')) return;
+  const first = f ? [nick(p), ' veut devenir ton ami. Vous pourrez vous écrire et vous envoyer des sons.'] : ['Si ', nick(p), ' accepte, vous pourrez vous écrire et vous envoyer des sons.'];
+  if (!await confirmBox(f ? 'Accepter sa demande ?' : "Envoyer une demande d'ami ?", [...first, powers(p)], f ? 'Oui, accepter' : 'Oui, envoyer')) return;
   try {
     const r = check(await db.rpc('ask_friend', { name: p.username }));
     await loadFriends();
     toast(r === 'ami' ? `${p.username} et toi êtes maintenant amis.` : `Demande envoyée à ${p.username}.`);
+    return true;
   } catch (e) { toast(explain(e)); }
 }
 function confirmBox(title, text, yes, no = 'Non') {

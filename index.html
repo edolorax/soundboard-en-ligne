@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="apple-mobile-web-app-title" content="Soundboard">
 <link rel="preload" href="fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=24">
+<link rel="stylesheet" href="style.css?v=25">
 </head>
 <body>
 <header>
@@ -28,6 +28,7 @@
   <a class="podium-link" href="#/podium" data-nav="podium"><svg viewBox="0 0 30 26" aria-hidden="true"><path fill="#cfd8e3" d="M1 13h9v13H2a1 1 0 0 1-1-1z"/><path fill="#ffcb2e" d="M10 8h10v18H10z"/><path fill="#e08a4a" d="M20 17h9v8a1 1 0 0 1-1 1h-8z"/><path fill="#ffe06b" d="m15 0 1.2 2.4 2.6.4-1.9 1.8.5 2.6L15 6l-2.4 1.2.5-2.6-1.9-1.8 2.6-.4z"/><path fill="#7a3b00" d="M14 12.4 15.6 11h1v8h-1.8v-5.700l-.8.600z"/></svg>Podium</a>
   <a class="premium" href="#/premium" data-nav="premium">PREMIUM</a>
 </header>
+<div id="aims" role="status" hidden></div>
 
 <div class="page">
   <div class="account">
@@ -161,7 +162,15 @@
 <dialog id="dlg-pick" aria-labelledby="pick-title">
   <button type="button" class="close" aria-label="Fermer">×</button>
   <h2 id="pick-title">Choisir un son</h2>
-  <div id="pick-body"></div>
+  <div id="pick-body" data-solo></div>
+</dialog>
+
+<dialog id="dlg-keys" aria-labelledby="keys-title" tabindex="-1">
+  <button type="button" class="close" aria-label="Fermer">×</button>
+  <h2 id="keys-title">Raccourcis clavier</h2>
+  <div id="key-head"></div>
+  <div id="key-board"></div>
+  <div id="key-side" data-solo></div>
 </dialog>
 
 <dialog id="dlg-report" aria-labelledby="report-title">
@@ -221,6 +230,7 @@
         <li>100 favoris</li>
         <li>6 couleurs de boutons</li>
         <li>Amis : messages et envoi de sons</li>
+        <li>Mode Ne pas déranger</li>
       </ul>
       <p class="on">Activé</p>
     </section>
@@ -233,6 +243,7 @@
         <li>20 secondes par son</li>
         <li>300 favoris</li>
         <li>Lance tes sons chez 10 amis, par surprise</li>
+        <li>Le son part sur l'appareil qu'ils utilisent le plus</li>
         <li>16 couleurs de boutons</li>
         <li>Ton pseudo en doré brillant</li>
       </ul>
@@ -248,9 +259,10 @@
         <li>60 secondes par son</li>
         <li>2 000 favoris</li>
         <li>Lance tes sons chez 50 amis</li>
+        <li>Choisis sur quel appareil de ton ami le son joue</li>
         <li>Ton pseudo en émeraude, encore plus brillant</li>
         <li>Des images animées sur tes boutons</li>
-        <li>Des raccourcis clavier dans l'app Windows</li>
+        <li>Raccourcis clavier : une touche, un son, sur tous tes appareils</li>
       </ul>
       <button class="btn" type="button" disabled>Bientôt disponible</button>
     </section>
@@ -268,7 +280,7 @@
       <li>la voix, la photo ou les informations de quelqu'un sans son accord.</li>
     </ul>
     <p>Un son qui ne respecte pas ces règles peut être retiré. Pour en signaler un, clique sur les trois points sous le son, puis sur « Signaler ce son ».</p>
-    <p>Ces règles valent aussi pour les messages et les sons lancés entre amis. Si quelqu'un t'embête, ouvre la conversation, clique sur les trois points, puis sur « Bloquer cette personne ». Au même endroit, tu peux seulement couper ses sons surprise.</p>
+    <p>Ces règles valent aussi pour les messages et les sons lancés entre amis. Si quelqu'un t'embête, ouvre la conversation, clique sur les trois points, puis sur « Bloquer cette personne ». Au même endroit, tu peux seulement couper ses sons surprise. Le mode Ne pas déranger coupe ceux de tout le monde.</p>
   </article>
 </template>
 
@@ -284,9 +296,10 @@
       <li>Ton pseudo et tes sons publics, avec leur image : ils sont visibles par tout le monde. L'effet de ton pseudo montre aussi ta formule. Le podium classe les comptes selon les votes et le nombre de sons publics.</li>
       <li>Tes sons privés, votes, favoris et dossiers, pour faire fonctionner ta liste. Les autres utilisateurs ne les voient pas.</li>
       <li>Tes propositions de titre ou d'image : seul l'auteur du son les voit, avec ton pseudo.</li>
-      <li>Les amis chez qui tu lances des sons, et l'heure du dernier lancement, pour respecter les limites des formules.</li>
+      <li>Les amis chez qui tu lances des sons, l'appareil choisi et l'heure du dernier lancement, pour respecter les limites des formules.</li>
+      <li>Tes raccourcis clavier et ton mode Ne pas déranger, pour les retrouver sur tous tes appareils.</li>
       <li>Tes amis, les personnes que tu bloques et vos messages. Sur le site, seuls toi et ton ami les voyez. Ils ne sont pas chiffrés de bout en bout : n'y mets pas de mot de passe ni d'information sensible.</li>
-      <li>Le nom de tes appareils connectés, pour lancer un son de l'un à l'autre.</li>
+      <li>Le nom de tes appareils connectés et leur temps d'utilisation, pour lancer un son de l'un à l'autre et choisir celui qui joue les sons de tes amis. Un ami qui a la formule Extra voit le nom de tes appareils, sauf si tu coupes ses sons surprise.</li>
       <li>Tes signalements, pour modérer le site.</li>
       <li>Des informations techniques, comme l'adresse IP, dans les journaux des hébergeurs, pour la sécurité.</li>
     </ul>
@@ -303,6 +316,6 @@
 </template>
 
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=24"></script>
+<script src="app.js?v=25"></script>
 </body>
 </html>
