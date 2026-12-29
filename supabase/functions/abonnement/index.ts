@@ -6,7 +6,8 @@ const SITE = 'https://edolorax.github.io/soundboard-en-ligne/';
 const ORIGINS = ['https://edolorax.github.io', 'http://localhost:8123'];
 const PRICES = { premium: ['Premium', 299], extra: ['Extra', 999] };
 const RANK = { gratuit: 0, premium: 1, extra: 2 };
-const EVENTS = ['checkout.session.completed', 'customer.subscription.created', 'customer.subscription.updated', 'customer.subscription.deleted', 'customer.subscription.paused', 'customer.subscription.resumed'];
+const EVENTS = ['checkout.session.completed', 'customer.subscription.created', 'customer.subscription.updated', 'customer.subscription.deleted', 'customer.subscription.paused', 'customer.subscription.resumed',
+  'charge.dispute.created', 'charge.refunded', 'radar.early_fraud_warning.created'];
 const env = name => Deno.env.get(name) || '';
 const KEY = () => env('STRIPE_SECRET_KEY').trim();
 const isLive = () => /^(sk|rk)_live_/.test(KEY());
@@ -41,7 +42,7 @@ async function stripe(method, path, body, once) {
   const data = body ? new URLSearchParams(flat(body)).toString() : '';
   const r = await fetch('https://api.stripe.com/v1/' + path + (method === 'GET' && data ? '?' + data : ''), {
     method, body: method === 'GET' ? undefined : data,
-    headers: { Authorization: 'Bearer ' + KEY(), 'Stripe-Version': '2025-03-31.basil', 'Content-Type': 'application/x-www-form-urlencoded', ...(once ? { 'Idempotency-Key': once } : {}) },
+    headers: { Authorization: 'Bearer ' + KEY(), 'Stripe-Version': '2026-09-30.endive', 'Content-Type': 'application/x-www-form-urlencoded', ...(once ? { 'Idempotency-Key': once } : {}) },
   });
   const json = await r.json();
   if (!r.ok) throw Object.assign(new Error('stripe ' + path + ' ' + r.status + ' ' + (json.error?.message || '')), { code: json.error?.code });
@@ -56,10 +57,11 @@ async function setup() {
   for (const [plan, [name, amount]] of Object.entries(PRICES)) {
     let p = found.find(x => x.lookup_key === `sb_${plan}_mois` && x.unit_amount === amount && x.currency === 'eur');
     p ||= await stripe('POST', 'prices', { currency: 'eur', unit_amount: amount, recurring: { interval: 'month' }, lookup_key: `sb_${plan}_mois`, transfer_lookup_key: true, tax_behavior: 'inclusive',
-      metadata: { plan }, product_data: { name: 'Soundboard En Ligne ' + name } });
+      metadata: { plan }, product_data: { name: 'Soundboard En Ligne ' + name, tax_code: 'txcd_10103000' } });
     c.prices[plan] = p.id; c.products[plan] = typeof p.product === 'string' ? p.product : p.product.id;
   }
-  c.portal = (await stripe('POST', 'billing_portal/configurations', { business_profile: { headline: 'Ton abonnement Soundboard En Ligne' }, default_return_url: SITE + '#/premium', features: {
+  const portals = (await stripe('GET', 'billing_portal/configurations', { active: true, limit: 100 })).data;
+  c.portal = (portals.find(p => p.metadata?.app === 'soundboard') || await stripe('POST', 'billing_portal/configurations', { metadata: { app: 'soundboard' }, business_profile: { headline: 'Ton abonnement Soundboard En Ligne' }, default_return_url: SITE + '#/premium', features: {
     invoice_history: { enabled: true }, payment_method_update: { enabled: true }, subscription_cancel: { enabled: true, mode: 'at_period_end' },
     // Monter de formule : tout de suite, au prorata. Descendre : à la fin du mois déjà payé.
     subscription_update: { enabled: true, default_allowed_updates: ['price'], proration_behavior: 'always_invoice', schedule_at_period_end: { conditions: [{ type: 'decreasing_item_amount' }] },
@@ -94,11 +96,28 @@ async function signed(text, header, secret) {
   }
   return false;
 }
+// Paiement contesté, signalé comme frauduleux ou remboursé en entier : l'abonnement s'arrête tout de suite, plus rien n'est prélevé.
+async function fraud(type, o) {
+  const refund = type === 'charge.refunded';
+  if (refund && !o.refunded) return; // remboursement partiel : rien ne change
+  const intent = o.payment_intent || (o.charge && (await stripe('GET', 'charges/' + o.charge)).payment_intent);
+  if (!intent) return;
+  const paid = (await stripe('GET', 'invoice_payments', { payment: { type: 'payment_intent', payment_intent: intent }, status: 'paid', expand: ['data.invoice'], limit: 100 })).data;
+  for (const { invoice } of paid) {
+    const id = invoice.parent?.subscription_details?.subscription;
+    if (!id) continue;
+    const s = await stripe('GET', 'subscriptions/' + id);
+    // Rembourser un ancien mois ne coupe pas l'abonnement en cours.
+    if (!['canceled', 'incomplete_expired'].includes(s.status) && !(refund && s.latest_invoice !== invoice.id)) await stripe('DELETE', 'subscriptions/' + id);
+    await sync(invoice.customer);
+  }
+}
 async function webhook(req) {
   const text = await req.text(), config = await rpc('billing_config', { is_live: isLive() });
   if (!config?.hook || !await signed(text, req.headers.get('stripe-signature'), config.hook)) return new Response('signature', { status: 400 });
-  const customer = JSON.parse(text).data?.object?.customer;
-  if (typeof customer === 'string') await sync(customer);
+  const event = JSON.parse(text), object = event.data?.object || {};
+  if (/^(charge|radar)\./.test(event.type)) await fraud(event.type, object);
+  else if (typeof object.customer === 'string') await sync(object.customer);
   return new Response('ok');
 }
 
@@ -148,7 +167,7 @@ async function act(req, { action, plan }) {
     }
     // Une page de paiement laissée ouverte ne doit pas permettre de payer deux fois.
     for (const s of (await stripe('GET', 'checkout/sessions', { customer: b.customer, status: 'open' })).data) await stripe('POST', `checkout/sessions/${s.id}/expire`).catch(() => {});
-    const s = await stripe('POST', 'checkout/sessions', { mode: 'subscription', customer: b.customer, line_items: [{ price: c.prices[plan], quantity: 1 }], locale: 'fr',
+    const s = await stripe('POST', 'checkout/sessions', { mode: 'subscription', ui_mode: 'hosted_page', origin_context: 'web', integration_identifier: 'hosted_web_0001', customer: b.customer, line_items: [{ price: c.prices[plan], quantity: 1 }], locale: 'fr',
       success_url: SITE + '?abonnement=ok#/premium', cancel_url: SITE + '#/premium',
       custom_text: { submit: { message: `En payant, tu acceptes les [conditions de vente](${SITE}#/cgv) et tu demandes à profiter de ta formule tout de suite. Renouvelé chaque mois, résiliable à tout moment depuis le site.` } } });
     return { url: s.url };
