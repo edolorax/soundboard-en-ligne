@@ -432,6 +432,8 @@ nav a{white-space:nowrap;position:relative}
 #dlg-ask{width:min(430px,calc(100vw - 24px));padding:30px;text-align:center;border-top:10px solid var(--orange)}
 #dlg-ask h2{margin:6px 20px 14px;font-size:30px}
 #dlg-ask p{margin:0 0 24px;font-size:17px;overflow-wrap:anywhere}
+#dlg-ask .stay-note{display:block;margin-top:14px;font-size:15px}
+.pill.stay{margin:14px 0}
 #dlg-ask form{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 #dlg-ask .btn{min-height:52px;font-size:17px;white-space:normal}
 #dlg-ask .nick:not(.is-gratuit){max-width:100%}

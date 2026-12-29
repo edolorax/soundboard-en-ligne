@@ -1,7 +1,12 @@
 'use strict';
 // Clé publique : elle est faite pour être visible. La sécurité est dans les règles de la base.
+// « Rester connecté » : la connexion est gardée sur l'appareil. Sinon elle disparaît à la fermeture complète de la page ou de l'app.
+const TOKEN = 'sb-pxjilinacxctuqxprtzv-auth-token';
+const passing = () => { try { return sessionStorage.getItem('sb-passage') === '1'; } catch { return false; } };
+const keeper = () => passing() ? sessionStorage : localStorage;
+const safe = make => { try { return make(); } catch { return null; } };
 const db = supabase.createClient('https://pxjilinacxctuqxprtzv.supabase.co', 'sb_publishable_GlyebdDIpL6--F4wZXYrAg_3_82eARV',
-  { realtime: { worker: true } }); // la connexion reste active quand la page est en arrière-plan
+  { auth: { storageKey: TOKEN, storage: { getItem: k => safe(() => keeper().getItem(k)), setItem: (k, v) => safe(() => keeper().setItem(k, v)), removeItem: k => safe(() => keeper().removeItem(k)) } }, realtime: { worker: true } }); // la connexion reste active quand la page est en arrière-plan
 const MAX = 60, RATE = 44100, PAGE = 48;
 // Les mêmes limites sont imposées par la base.
 const PLANS = { gratuit: { nom: 'Gratuit', sons: 50, favoris: 100, secondes: 10, chez: 0 }, premium: { nom: 'Premium', sons: 200, favoris: 300, secondes: 20, chez: 10 }, extra: { nom: 'Extra', sons: 1000, favoris: 2000, secondes: 60, chez: 50 } };
@@ -2098,6 +2103,7 @@ $('#account').addEventListener('click', () => {
   if (!me) return openAuth('login');
   $('#more-title').textContent = me.username;
   $('#more-body').replaceChildren(el('button', { class: 'btn red wide', type: 'button', onclick: async () => { $('#dlg-more').close(); if (line) { await db.from('devices').delete().eq('id', DEVICE).eq('user_id', me.id); tellDevices(); } await db.auth.signOut({ scope: 'local' }); location.hash = '#/'; toast('Tu es déconnecté.'); } }, 'Me déconnecter'),
+    el('label', { class: 'pill stay' }, el('input', { type: 'checkbox', checked: passing() ? null : '', onchange: e => { try { stayIn(e.target.checked); } catch { e.target.checked = !e.target.checked; } } }), 'Rester connecté sur cet appareil'),
     el('button', { class: 'link danger', type: 'button', onclick: () => { $('#dlg-more').close(); $('#delete-form').reset(); $('#delete-form .error').textContent = ''; $('#dlg-delete').showModal(); } }, 'Supprimer mon compte'));
   $('#dlg-more').showModal();
 });
@@ -2128,12 +2134,44 @@ setInterval(checkVersion, 5 * 60000);
 if (appVersion) setInterval(refresh, 15000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion().then(refresh); });
 addEventListener('hashchange', refresh);
+function stayIn(yes) {
+  if (yes === passing()) {
+    const from = keeper(), to = yes ? localStorage : sessionStorage, session = from.getItem(TOKEN);
+    if (session) to.setItem(TOKEN, session);
+    from.removeItem(TOKEN);
+    yes ? sessionStorage.removeItem('sb-passage') : sessionStorage.setItem('sb-passage', '1');
+  }
+  if (yes) { store('sb-rester-' + me.id, '1'); navigator.storage?.persist?.().catch(() => {}); }
+  else localStorage.removeItem('sb-rester-' + me.id);
+}
+// Demandé une seule fois par appareil quand on répond oui, et à chaque connexion quand on répond non.
+let asking = false;
+async function askStay() {
+  if (asking || !me || passing() || store('sb-rester-' + me.id)) return;
+  asking = true;
+  const who = me.id;
+  while ($('dialog[open]')) await new Promise(next => setTimeout(next, 400));
+  if (me?.id === who && !store('sb-rester-' + who)) {
+    const thing = appVersion ? "l'app" : 'le site';
+    const yes = await confirmBox('Rester connecté ?', [`Si oui, tu retrouveras ton compte à chaque fois que tu ouvres ${thing} sur cet appareil, même après l'avoir fermé ou mis à jour.`,
+      el('small', { class: 'stay-note' }, `Si non, tu seras déconnecté quand tu fermeras complètement ${thing}. Choisis non si l'appareil n'est pas à toi.`)], 'Oui, rester connecté', 'Non');
+    // Fermée sans réponse : on ne change rien, la question reviendra.
+    if (me?.id === who && $('#dlg-ask').returnValue) {
+      try { stayIn(yes); toast(yes ? 'Tu resteras connecté sur cet appareil.' : `Tu seras déconnecté en fermant ${thing}.`); } catch { toast("Ce réglage n'a pas pu être enregistré sur cet appareil."); }
+    }
+  }
+  asking = false;
+}
+// Un autre onglet a repris la connexion pour lui seul : celui-ci se recharge, déconnecté.
+addEventListener('storage', e => { if (e.key === TOKEN && !e.newValue && !passing()) setTimeout(() => { if (me && !localStorage.getItem(TOKEN)) location.reload(); }, 1500); });
 let known;
 db.auth.onAuthStateChange((event, session) => setTimeout(async () => {
   if (event === 'PASSWORD_RECOVERY') openAuth('reset');
   const uid = session?.user.id || null;
   if (uid === known) return;
   known = uid;
+  if (!uid) safe(() => sessionStorage.removeItem('sb-passage'));
   try { await loadMe(session?.user); } catch (e) { known = undefined; toast(explain(e)); }
   render();
+  if (event !== 'PASSWORD_RECOVERY') askStay().catch(console.error);
 }));
