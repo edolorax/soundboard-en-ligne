@@ -65,7 +65,7 @@ function explain(e) {
     lancer_places: `Tu as déjà coché ${limits().chez} amis, c'est le maximum de ta formule. Décoches-en un dans l'onglet Sortie.`,
     lancer_calme: 'Cette personne est en mode Ne pas déranger.', lancer_appareil: "Choisir l'appareil d'un ami est réservé à la formule Extra.", lancer_absent: "Cet appareil n'existe plus chez ton ami.", lancer_vite: 'Doucement ! Attends deux secondes.',
     limite_montages: 'Tu as déjà 30 montages, le maximum. Supprimes-en un pour en créer un autre.', hasard_formule: 'Lancer le mode hasard demande la formule Premium ou Extra.', hasard_effets: 'Les effets au hasard sont réservés à la formule Extra.',
-    hasard_temps: 'Choisis un temps entre 30 secondes et 180 minutes.', hasard_fini: 'Cette partie est terminée.' };
+    hasard_temps: 'Choisis un temps entre 30 secondes et 180 minutes.', hasard_fini: 'Cette partie est terminée.', abonnement_actif: "Ton abonnement est encore actif. Résilie-le d'abord dans l'onglet Premium." };
   for (const k in known) if (m.includes(k)) return known[k];
   if (/row-level security/.test(m) && /"messages"/.test(m)) return "Impossible d'envoyer : vous n'êtes plus amis, ou ce son n'est plus public.";
   if (/invalid login/i.test(m)) return 'E-mail ou mot de passe incorrect.';
@@ -332,6 +332,7 @@ async function connectLine() {
     .on('broadcast', { event: 'etat' }, ({ payload }) => fresh.set(payload.id, { ...payload, at: Date.now() }))
     .on('broadcast', { event: 'effets' }, () => loadFx().catch(console.error))
     .on('broadcast', { event: 'partie' }, () => loadParties().catch(console.error))
+    .on('broadcast', { event: 'formule' }, ({ payload }) => { planIs(payload.plan); if (payload.changed) toast(payload.plan === 'gratuit' ? 'Ton abonnement est terminé : tu es en Gratuit.' : `Formule ${PLANS[payload.plan].nom} activée.`); loadPay().catch(console.error); })
     .on('broadcast', { event: 'raccourcis' }, () => loadKeys().catch(console.error))
     .on('broadcast', { event: 'surprise' }, ({ payload }) => onSurprise(payload))
     .on('broadcast', { event: 'play' }, ({ payload }) => {
@@ -1032,17 +1033,71 @@ async function render() {
     if (!stale()) main.replaceChildren(empty('Impossible de charger les sons', explain(e), 'Réessayer', render));
   }
 }
-// Pas encore de paiement : seul l'admin peut changer de formule, pour essayer.
+/* Abonnements : la fonction « abonnement » parle à Stripe. mode : off, test ou live ; can : ce compte peut payer ; sub : abonnement en cours. */
+let pay = { mode: 'off', can: false, sub: null }, payAsk = 0;
+async function billing(action, more) {
+  const { data, error } = await db.functions.invoke('abonnement', { body: { action, ...more } });
+  if (error) throw oops('Le paiement ne répond pas. Réessaie dans un instant.');
+  if (data.error) throw oops({ connexion: "Connecte-toi d'abord.", aucun: "Tu n'as pas d'abonnement en cours.", deja: 'Tu as déjà cette formule.', ferme: "Les abonnements ne sont pas encore ouverts." }[data.error] || "Ça n'a pas marché. Réessaie dans un instant.");
+  return data;
+}
+async function loadPay(action = 'etat') {
+  const n = ++payAsk;
+  let got = { mode: 'off', can: false };
+  try { got = await billing(action); } catch (e) { console.error(e); if (action !== 'etat') throw e; }
+  if (n !== payAsk) return;
+  pay = { sub: null, ...got };
+  $('#stop-sub').hidden = !pay.sub || pay.sub.cancels;
+  if ($('.plans', main)) showPlans();
+}
+const dayOf = t => new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+let paying = false;
+// Ouvre une page de Stripe. Dans les apps, elle s'ouvre dans le navigateur.
+async function goPay(action, plan) {
+  if (plan && needAccount()) return;
+  if (paying) return;
+  paying = true;
+  toast('Ouverture de la page de paiement…');
+  try { const { url } = await billing(action, { plan }); if (appVersion) toast("La page de paiement s'ouvre dans ton navigateur. Reviens ici quand c'est fini."); location.href = url; } catch (e) { toast(explain(e)); }
+  paying = false;
+}
+async function stopSub() {
+  const { sub } = pay;
+  if (!sub || !await confirmBox('Résilier ton abonnement ?', [`Tu gardes ${PLANS[sub.plan].nom} jusqu'au ${dayOf(sub.until)}, puis tu passes en Gratuit. Tu ne seras plus prélevé.`], 'Oui, résilier', 'Non, le garder')) return;
+  try { await loadPay('resilier'); toast(`C'est résilié. ${PLANS[sub.plan].nom} reste actif jusqu'au ${dayOf(sub.until)}.`); } catch (e) { toast(explain(e)); }
+}
 function showPlans() {
-  const cur = me?.plan || 'gratuit';
+  const cur = me?.plan || 'gratuit', { sub, can, mode } = pay;
   $$('.plan', main).forEach(card => {
-    const plan = card.dataset.plan, on = plan === cur;
+    const plan = card.dataset.plan, on = plan === cur, free = plan === 'gratuit', buy = can && !admin && !on && !free;
     card.classList.toggle('active', on);
-    card.classList.toggle('pick', admin && !on);
+    card.classList.toggle('pick', (admin || buy) && !on);
     card.lastElementChild.replaceWith(on ? el('p', { class: 'on' }, 'Activé')
-      : el('button', { class: 'btn', type: 'button', disabled: !admin }, admin ? (plan === 'gratuit' ? 'Revenir au gratuit' : "S'abonner") : plan === 'gratuit' ? 'Inclus' : 'Bientôt disponible'));
-    card.onclick = admin && !on ? () => choosePlan(plan) : null;
+      : el('button', { class: 'btn', type: 'button', disabled: !admin && !buy }, admin ? (free ? 'Revenir au gratuit' : 'Activer') : free ? 'Inclus' : !buy ? 'Bientôt disponible' : sub ? 'Passer à ' + PLANS[plan].nom : "S'abonner"));
+    card.onclick = admin && !on ? () => choosePlan(plan) : buy ? () => goPay('payer', plan) : null;
   });
+  const btn = (text, cls, onclick) => el('button', { class: 'btn ' + cls, type: 'button', onclick }, text), box = $('#sub-state', main), late = sub?.status === 'past_due';
+  box.replaceChildren(...(sub ? [el('div', { class: 'sub-card' + (late ? ' late' : '') }, el('p', {}, el('b', {}, 'Abonnement ' + PLANS[sub.plan].nom), late ? ' : le dernier paiement a échoué. Mets ta carte à jour pour garder ta formule.' : sub.cancels ? ` : résilié, actif jusqu'au ${dayOf(sub.until)}.` : ` : prochain paiement le ${dayOf(sub.until)}.`),
+      btn(late ? 'Mettre ma carte à jour' : 'Carte et factures', 'ghost-dark', () => goPay('gerer')),
+      sub.cancels ? btn('Garder mon abonnement', 'red', async () => { try { await loadPay('reprendre'); toast('Ton abonnement continue.'); } catch (e) { toast(explain(e)); } }) : btn('Résilier mon abonnement', 'ghost-dark', stopSub))] : []),
+    ...(admin && can ? [el('div', { class: 'sub-card' }, el('p', {}, el('b', {}, mode === 'live' ? 'Paiement réel' : 'Paiement en test'), mode === 'live' ? ' : ces boutons te font vraiment payer.' : ' : visible par toi seul. Carte de test : 4242 4242 4242 4242.'),
+      ...['premium', 'extra'].map(p => btn('Payer ' + PLANS[p].nom, 'ghost-dark', () => goPay('payer', p))))] : []));
+  $('#sale-terms', main).hidden = !can;
+}
+// Retour de la page de paiement : on relit tout de suite la formule chez Stripe.
+async function backFromPay(done) {
+  if (!me) { if (done) toast("Merci ! Ta formule est active sur ton compte : tu peux revenir dans l'app."); return; }
+  try {
+    await loadPay('relire');
+    const { data } = await db.from('profiles').select('plan').eq('id', me.id).single();
+    if (data) planIs(data.plan);
+    if (done) toast(pay.sub ? `Merci ! ${PLANS[pay.sub.plan].nom} est activé.` : 'Paiement en cours de validation. Ta formule arrive dans un instant.');
+  } catch (e) { toast(explain(e)); }
+}
+function planIs(plan) {
+  if (!me || me.plan === plan) return;
+  me.plan = plan; showAccount(); paintAims(); loadKeys().catch(console.error); loadFx().catch(console.error);
+  if (!$('dialog[open]')) render();
 }
 let choosing = false;
 async function choosePlan(plan) {
@@ -1702,6 +1757,7 @@ async function reportsPage(stale) {
 /* ---------- Suppression du compte ---------- */
 onSubmit($('#delete-form'), async f => {
   if (f.elements.confirm.value.trim().toLowerCase() !== me.username.toLowerCase()) throw oops('Ce n\'est pas ton pseudo.');
+  if (pay.mode !== 'off') await billing('arreter'); // plus aucun prélèvement
   for (const name of ['sounds-public', 'sounds-private', 'images-public', 'images-private']) {
     const bucket = db.storage.from(name);
     for (let files; (files = check(await bucket.list(me.id, { limit: 100 }))).length;) {
@@ -2150,6 +2206,7 @@ $('#account').addEventListener('click', () => {
   if (!me) return openAuth('login');
   $('#more-title').textContent = me.username;
   $('#more-body').replaceChildren(el('button', { class: 'btn red wide', type: 'button', onclick: async () => { $('#dlg-more').close(); if (line) { await db.from('devices').delete().eq('id', DEVICE).eq('user_id', me.id); tellDevices(); } await db.auth.signOut({ scope: 'local' }); location.hash = '#/'; toast('Tu es déconnecté.'); } }, 'Me déconnecter'),
+    pay.sub ? el('button', { class: 'btn ghost-dark wide', type: 'button', onclick: () => { $('#dlg-more').close(); location.hash = '#/premium'; } }, 'Mon abonnement') : '',
     el('label', { class: 'pill stay' }, el('input', { type: 'checkbox', checked: passing() ? null : '', onchange: e => { try { stayIn(e.target.checked); } catch { e.target.checked = !e.target.checked; } } }), 'Rester connecté sur cet appareil'),
     el('button', { class: 'link danger', type: 'button', onclick: () => { $('#dlg-more').close(); $('#delete-form').reset(); $('#delete-form .error').textContent = ''; $('#dlg-delete').showModal(); } }, 'Supprimer mon compte'));
   $('#dlg-more').showModal();
@@ -2211,6 +2268,7 @@ async function askStay() {
 }
 // Un autre onglet a repris la connexion pour lui seul : celui-ci se recharge, déconnecté.
 addEventListener('storage', e => { if (e.key === TOKEN && !e.newValue && !passing()) setTimeout(() => { if (me && !localStorage.getItem(TOKEN)) location.reload(); }, 1500); });
+$('#stop-sub').addEventListener('click', stopSub);
 let known;
 db.auth.onAuthStateChange((event, session) => setTimeout(async () => {
   if (event === 'PASSWORD_RECOVERY') openAuth('reset');
@@ -2220,5 +2278,7 @@ db.auth.onAuthStateChange((event, session) => setTimeout(async () => {
   if (!uid) safe(() => sessionStorage.removeItem('sb-passage'));
   try { await loadMe(session?.user); } catch (e) { known = undefined; toast(explain(e)); }
   render();
+  const back = new URLSearchParams(location.search).get('abonnement');
+  if (back) { history.replaceState(null, '', location.pathname + location.hash); backFromPay(back === 'ok'); } else loadPay();
   if (event !== 'PASSWORD_RECOVERY') askStay().catch(console.error);
 }));

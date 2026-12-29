@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="apple-mobile-web-app-title" content="Soundboard">
 <link rel="preload" href="fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=30">
+<link rel="stylesheet" href="style.css?v=31">
 </head>
 <body>
 <header>
@@ -40,6 +40,7 @@
 <footer>
   <a href="#/regles">Règles</a>
   <a href="#/confidentialite">Confidentialité</a>
+  <button type="button" class="link" id="stop-sub" hidden>Résilier mon abonnement</button>
 </footer>
 <div id="toast" role="status" aria-live="polite"></div>
 
@@ -193,7 +194,7 @@
   <form id="delete-form">
     <button type="button" class="close" aria-label="Fermer">×</button>
     <h2 id="delete-title">Supprimer mon compte</h2>
-    <p>Ton compte, tes sons, tes images, tes votes, tes favoris et tes dossiers seront effacés définitivement.</p>
+    <p>Ton compte, tes sons, tes images, tes votes, tes favoris et tes dossiers seront effacés définitivement. Si tu as un abonnement, il s'arrête tout de suite.</p>
     <label>Écris ton pseudo pour confirmer <input name="confirm" autocomplete="off" required></label>
     <p class="error" role="alert"></p>
     <button class="btn red wide">Supprimer définitivement</button>
@@ -226,6 +227,7 @@
 
 <template id="page-premium">
   <h1 class="page-title plans-title">Choisis ta formule</h1>
+  <div id="sub-state"></div>
   <div class="plans">
     <section class="plan" data-plan="gratuit">
       <h2 class="name">GRATUIT</h2>
@@ -276,6 +278,28 @@
       <button class="btn" type="button" disabled>Bientôt disponible</button>
     </section>
   </div>
+  <p id="sale-terms" hidden>Prix par mois, taxes comprises. Renouvelé chaque mois, résiliable à tout moment en trois clics. Paiement sécurisé par Stripe. <a href="#/cgv">Conditions de vente</a></p>
+</template>
+<template id="page-cgv">
+  <article class="text">
+    <h1>Conditions de vente</h1>
+    <h2>Le vendeur</h2>
+    <p>Les abonnements ne sont pas encore ouverts au public. L'identité complète du vendeur sera indiquée ici avant l'ouverture.</p>
+    <h2>Les formules</h2>
+    <p>Premium coûte 2,99 € par mois et Extra 9,99 € par mois, taxes comprises. Ce que contient chaque formule est écrit sur la page <a href="#/premium">Premium</a>. Le Gratuit reste gratuit.</p>
+    <h2>Paiement</h2>
+    <p>Le paiement se fait par Stripe : le site ne voit jamais ton numéro de carte. Ta formule est activée dès que le paiement est accepté. L'abonnement se renouvelle chaque mois, à la même date, jusqu'à ce que tu le résilies. Si un paiement échoue, Stripe réessaie pendant quelques jours, puis l'abonnement s'arrête.</p>
+    <h2>Changer de formule</h2>
+    <p>Passer à une formule plus chère est immédiat : tu paies seulement la différence pour le reste du mois. Passer à une formule moins chère prend effet à la fin du mois déjà payé.</p>
+    <h2>Résilier</h2>
+    <p>Tu peux résilier à tout moment, sans frais : bouton « Résilier mon abonnement » en bas du site ou sur la page Premium, puis « Oui, résilier ». Tu gardes ta formule jusqu'à la fin du mois payé, puis tu passes en Gratuit.</p>
+    <h2>Changer d'avis</h2>
+    <p>Tu as 14 jours après ton premier paiement pour te rétracter, sans donner de raison. Comme tu as demandé à profiter de ta formule tout de suite, les jours déjà utilisés ne sont pas remboursés ; le reste l'est.</p>
+    <h2>Si tu as moins de 18 ans</h2>
+    <p>Demande à un parent de faire l'achat, ou de donner son accord avant.</p>
+    <h2>Après un passage en Gratuit</h2>
+    <p>Tes sons restent en ligne. Les fonctions des formules payantes s'arrêtent, et tu ne peux plus dépasser les limites du Gratuit.</p>
+  </article>
 </template>
 
 <template id="page-regles">
@@ -310,6 +334,7 @@
       <li>Tes parties en mode hasard : tes réglages, les joueurs et leur dernière connexion à la partie. Les joueurs d'une partie voient qui y participe.</li>
       <li>Tes amis, les personnes que tu bloques et vos messages. Sur le site, seuls toi et ton ami les voyez. Ils ne sont pas chiffrés de bout en bout : n'y mets pas de mot de passe ni d'information sensible.</li>
       <li>Le nom de tes appareils connectés et leur temps d'utilisation, pour lancer un son de l'un à l'autre et choisir celui qui joue les sons de tes amis. Un ami qui a la formule Extra voit le nom de tes appareils, sauf si tu coupes ses sons surprise.</li>
+      <li>Si tu t'abonnes : ta formule, l'état de ton abonnement et ton numéro de client Stripe. Ton e-mail et ton pseudo sont envoyés à Stripe, qui gère le paiement et les factures. Ton numéro de carte reste chez Stripe.</li>
       <li>Tes signalements, pour modérer le site.</li>
       <li>Des informations techniques, comme l'adresse IP, dans les journaux des hébergeurs, pour la sécurité.</li>
     </ul>
@@ -326,7 +351,7 @@
 </template>
 
 <script src="vendor/supabase.js"></script>
-<script src="studio.js?v=30"></script>
-<script src="app.js?v=30"></script>
+<script src="studio.js?v=31"></script>
+<script src="app.js?v=31"></script>
 </body>
 </html>

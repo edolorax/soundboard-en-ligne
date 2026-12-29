@@ -879,3 +879,11 @@ button.key:active,.key.playing{transform:translateY(4px);box-shadow:0 1px 0 var(
 .tools label.words input{min-width:0;width:100%;min-height:42px;margin:0;padding:6px 10px}
 .bare-note{display:block;margin-top:8px}
 .tools [hidden],.stage [hidden]{display:none!important}
+
+/* ---------- Abonnement ---------- */
+.sub-card{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px 12px;max-width:960px;margin:0 auto 14px;padding:14px 20px;border-radius:16px;background:var(--paper)}
+.sub-card p{margin:0;flex:1 1 280px}
+.sub-card.late{box-shadow:0 0 0 3px var(--red)}
+#sale-terms{max-width:70ch;margin:0 auto 24px;text-align:center}
+#stop-sub{font:inherit;min-height:0;padding:0}
+#sale-terms a{color:inherit}
