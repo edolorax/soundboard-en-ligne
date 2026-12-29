@@ -82,7 +82,7 @@ button.pad.playing:active{transform:translateY(9px);box-shadow:0 0 0 var(--edge)
 .more{display:block;margin:36px auto 0}
 
 dialog{border:0;border-radius:20px;background:var(--paper);color:var(--ink);padding:26px;width:min(640px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
-#dlg-auth,#dlg-more,#dlg-report,#dlg-delete{width:min(400px,calc(100vw - 24px))}
+#dlg-auth,#dlg-more,#dlg-report,#dlg-takedown,#dlg-delete{width:min(400px,calc(100vw - 24px))}
 dialog::backdrop{background:#3a0b06b8}
 dialog h2{font-size:28px;margin:0 44px 18px 0;overflow-wrap:anywhere}
 .close{position:absolute;right:16px;top:16px;width:44px;height:44px;border:0;background:none;font-size:30px;line-height:1;border-radius:10px}
@@ -887,3 +887,17 @@ button.key:active,.key.playing{transform:translateY(4px);box-shadow:0 1px 0 var(
 #sale-terms{max-width:70ch;margin:0 auto 24px;text-align:center}
 #stop-sub{font:inherit;min-height:0;padding:0}
 #sale-terms a{color:inherit}
+
+/* Demandes de retrait */
+textarea{display:block;width:100%;border:2px solid var(--ink);border-radius:10px;background:#fff;color:inherit;font:inherit;font-weight:500;padding:10px 12px;margin-top:5px;resize:vertical}
+#takedown-form .reasons{margin-bottom:14px}
+.claims{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,440px),1fr));gap:var(--gap);margin-bottom:32px}
+.claim{display:grid;grid-template-columns:150px 1fr;gap:20px;align-items:start}
+.claim>*{min-width:0}
+.claim>p{grid-column:1/-1;margin:0}
+.claim>p+div{grid-column:1/-1}
+.claim .acts{display:none}
+.claim a,.said{overflow-wrap:anywhere}
+.said{white-space:pre-wrap}
+@media(max-width:480px){.claim{grid-template-columns:1fr}.claim .card{max-width:170px}}
+.claim .card .who{margin:18px 2px 0}

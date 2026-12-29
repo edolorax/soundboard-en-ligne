@@ -65,7 +65,7 @@ function explain(e) {
     lancer_places: `Tu as déjà coché ${limits().chez} amis, c'est le maximum de ta formule. Décoches-en un dans l'onglet Sortie.`,
     lancer_calme: 'Cette personne est en mode Ne pas déranger.', lancer_appareil: "Choisir l'appareil d'un ami est réservé à la formule Extra.", lancer_absent: "Cet appareil n'existe plus chez ton ami.", lancer_vite: 'Doucement ! Attends deux secondes.',
     limite_montages: 'Tu as déjà 30 montages, le maximum. Supprimes-en un pour en créer un autre.', hasard_formule: 'Lancer le mode hasard demande la formule Premium ou Extra.', hasard_effets: 'Les effets au hasard sont réservés à la formule Extra.',
-    hasard_temps: 'Choisis un temps entre 30 secondes et 180 minutes.', hasard_fini: 'Cette partie est terminée.', abonnement_actif: "Ton abonnement est encore actif. Résilie-le d'abord dans l'onglet Premium." };
+    hasard_temps: 'Choisis un temps entre 30 secondes et 180 minutes.', hasard_fini: 'Cette partie est terminée.', retrait_trop: "Trop de demandes aujourd'hui. Réessaie demain.", abonnement_actif: "Ton abonnement est encore actif. Résilie-le d'abord dans l'onglet Premium." };
   for (const k in known) if (m.includes(k)) return known[k];
   if (/row-level security/.test(m) && /"messages"/.test(m)) return "Impossible d'envoyer : vous n'êtes plus amis, ou ce son n'est plus public.";
   if (/invalid login/i.test(m)) return 'E-mail ou mot de passe incorrect.';
@@ -826,6 +826,7 @@ async function loadMe(user) {
   }
   showAccount();
   $('[data-nav=signalements]').hidden = !admin; showPending();
+  if (admin) showReports().catch(console.error);
   connectLine().catch(console.error); loadKeys().catch(console.error); loadFx().catch(console.error); loadParties().catch(console.error);
 }
 // Le pseudo prend l'effet de la formule, partout où il s'affiche.
@@ -1239,6 +1240,7 @@ function openMore(s, star) {
     el('button', { class: 'btn red wide', type: 'button', onclick: () => { $('#dlg-more').close(); openFolder(null, s); } }, 'Nouveau dossier'),
     me?.id !== s.user_id && s.is_public ? el('button', { class: 'btn ghost-dark wide', style: 'margin-top:8px', type: 'button', onclick: () => { $('#dlg-more').close(); openSuggest(s).catch(e => toast(explain(e))); } }, 'Proposer un titre ou une image') : '',
     me?.id !== s.user_id && s.is_public ? el('button', { class: 'link', type: 'button', onclick: () => { $('#dlg-more').close(); if (!needAccount()) openReport(s); } }, 'Signaler ce son') : '',
+    me?.id !== s.user_id && s.is_public ? el('button', { class: 'link', type: 'button', onclick: () => { $('#dlg-more').close(); openTakedown(s); } }, 'Demander le retrait') : '',
     me?.id === s.user_id || (admin && s.is_public) ? el('button', { class: 'link danger', type: 'button', onclick: async () => {
       if (await removeSound(s)) { $('#dlg-more').close(); render(); }
     } }, 'Supprimer ce son') : '');
@@ -1731,8 +1733,46 @@ onSubmit($('#report-form'), async f => {
   if (error) throw error;
   $('#dlg-report').close(); toast('Merci, ton signalement est envoyé.');
 });
+/* Demandes de retrait : ouvertes à tous, même sans compte. */
+const ROLES = { auteur: 'A créé le contenu ou en a les droits', represente: 'Représente la personne ou la société qui a les droits', personne: 'Sa voix, sa photo ou sa vie privée' };
+let claimed = null;
+function openTakedown(s) { claimed = s; $('#takedown-form').reset(); $('#takedown-form .error').textContent = ''; $('#takedown-sound').textContent = `« ${s.title} »`; $('#dlg-takedown').showModal(); }
+onSubmit($('#takedown-form'), async f => {
+  const v = k => f.elements[k].value.trim();
+  if (v('name').length < 2 || v('details').length < 10) throw oops('Écris ton nom et une explication un peu plus longue.');
+  const { error } = await db.from('takedowns').insert({ sound_id: claimed.id, role: v('role'), name: v('name'), email: v('email'), details: v('details') });
+  if (error?.code === '23505') throw oops('Tu as déjà envoyé une demande pour ce son.');
+  if (error?.code === '23514') throw oops('Vérifie ton adresse e-mail.');
+  if (error?.code === '42501') throw oops("Ce son n'est plus public.");
+  if (error) throw error;
+  $('#dlg-takedown').close(); toast('Ta demande est envoyée.');
+});
+// Pastille jaune sur l'onglet quand il reste quelque chose à traiter.
+async function showReports() {
+  const n = await Promise.all(['reports', 'takedowns'].map(t => db.from(t).select('created_at', { count: 'exact', head: true })));
+  n.forEach(check);
+  $('[data-nav=signalements]').classList.toggle('live', admin && n.some(r => r.count > 0));
+}
+function takedownCard(t) {
+  const s = t.sounds, subject = `Ta demande de retrait : « ${t.sound_title} »`;
+  return el('article', { class: 'panel claim' },
+    s ? soundCard(s) : el('p', {}, el('b', {}, `« ${t.sound_title} »`), " : ce son n'est plus en ligne."),
+    el('div', {},
+      el('p', { class: 'why' }, new Date(t.created_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }), ' · ', ROLES[t.role]),
+      el('p', {}, el('b', {}, t.name), el('br'), el('a', { href: `mailto:${encodeURIComponent(t.email).replace('%40', '@')}?subject=${encodeURIComponent(subject)}` }, t.email)),
+      el('p', { class: 'said' }, t.details),
+      el('div', { class: 'mod' },
+        s ? el('button', { class: 'btn red', type: 'button', onclick: async () => { if (await removeSound(s)) render(); } }, 'Supprimer le son') : '',
+        el('button', { class: 'btn ghost-dark', type: 'button', onclick: async () => {
+          if (!await confirmBox('Classer cette demande ?', "Le nom, l'e-mail et l'explication seront effacés. Réponds d'abord à la personne si ce n'est pas fait.", 'Oui, classer')) return;
+          try { check(await db.from('takedowns').delete().eq('id', t.id)); toast('Demande classée.'); render(); } catch (e) { toast(explain(e)); }
+        } }, 'Classer la demande'))));
+}
 async function reportsPage(stale) {
-  const rows = check(await db.from('reports').select(`reason,sounds(${COLS})`).order('created_at', { ascending: false }));
+  const [rows, claims] = (await Promise.all([
+    db.from('reports').select(`reason,sounds(${COLS})`).order('created_at', { ascending: false }),
+    db.from('takedowns').select(`id,sound_title,name,email,role,details,created_at,sounds(${COLS})`).order('created_at'),
+  ])).map(check);
   if (stale()) return;
   const groups = new Map();
   for (const r of rows) if (r.sounds) {
@@ -1740,7 +1780,9 @@ async function reportsPage(stale) {
     g.n++; g.why.set(r.reason, (g.why.get(r.reason) || 0) + 1);
   }
   const list = [...groups.values()].sort((x, y) => y.n - x.n);
-  main.replaceChildren(el('div', { class: 'bar' }, el('h1', {}, 'Signalements')),
+  $('[data-nav=signalements]').classList.toggle('live', list.length + claims.length > 0);
+  main.replaceChildren(...(claims.length ? [el('div', { class: 'bar' }, el('h1', {}, 'Demandes de retrait')), el('div', { class: 'claims' }, ...claims.map(takedownCard))] : []),
+    el('div', { class: 'bar' }, el('h1', {}, 'Signalements')),
     list.length ? el('div', { class: 'grid large' }, ...list.map(({ s, why }) => {
       const card = soundCard(s);
       $('.acts', card).replaceWith(

@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="apple-mobile-web-app-title" content="Soundboard">
 <link rel="preload" href="fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=32">
+<link rel="stylesheet" href="style.css?v=33">
 </head>
 <body>
 <header>
@@ -190,6 +190,26 @@
   </form>
 </dialog>
 
+<dialog id="dlg-takedown" aria-labelledby="takedown-title">
+  <form id="takedown-form">
+    <button type="button" class="close" aria-label="Fermer">×</button>
+    <h2 id="takedown-title">Demander le retrait</h2>
+    <p class="note">Pour le son <b id="takedown-sound"></b>. Ce formulaire est réservé aux personnes qui ont des droits sur ce son, ou dont on entend la voix ou voit la photo. Pas besoin de compte.</p>
+    <fieldset class="reasons"><legend>Qui es-tu ?</legend>
+      <label><input type="radio" name="role" value="auteur" required> J'ai créé ce contenu ou j'en ai les droits</label>
+      <label><input type="radio" name="role" value="represente"> Je représente la personne ou la société qui a les droits</label>
+      <label><input type="radio" name="role" value="personne"> C'est ma voix, ma photo ou ma vie privée</label>
+    </fieldset>
+    <label>Nom ou société <input name="name" minlength="2" maxlength="100" autocomplete="name" required></label>
+    <label>E-mail pour te répondre <input name="email" type="email" maxlength="200" autocomplete="email" required></label>
+    <label>Explique pourquoi ce son doit être retiré <textarea name="details" rows="4" minlength="10" maxlength="2000" placeholder="Nom de l'œuvre d'origine, lien vers l'original…" required></textarea></label>
+    <label class="chk"><input type="checkbox" name="honest" required> Je confirme que ces informations sont exactes.</label>
+    <p class="note">Seul l'administrateur du site voit ta demande.</p>
+    <p class="error" role="alert"></p>
+    <button class="btn red wide">Envoyer la demande</button>
+  </form>
+</dialog>
+
 <dialog id="dlg-delete" aria-labelledby="delete-title">
   <form id="delete-form">
     <button type="button" class="close" aria-label="Fermer">×</button>
@@ -314,6 +334,8 @@
       <li>la voix, la photo ou les informations de quelqu'un sans son accord.</li>
     </ul>
     <p>Un son qui ne respecte pas ces règles peut être retiré. Pour en signaler un, clique sur les trois points sous le son, puis sur « Signaler ce son ».</p>
+    <h2>Un son t'appartient ?</h2>
+    <p>Si quelqu'un a publié ta musique, ton extrait, ta voix ou ta photo sans ton accord, clique sur les trois points sous le son, puis sur « Demander le retrait ». Pas besoin de compte. Ta demande est examinée, et la réponse arrive par e-mail.</p>
     <p>Ces règles valent aussi pour les messages et les sons lancés entre amis. Si quelqu'un t'embête, ouvre la conversation, clique sur les trois points, puis sur « Bloquer cette personne ». Au même endroit, tu peux seulement couper ses sons surprise. Le mode Ne pas déranger coupe ceux de tout le monde. Le mode hasard joue seulement chez ceux qui ont accepté l'invitation.</p>
   </article>
 </template>
@@ -337,6 +359,7 @@
       <li>Le nom de tes appareils connectés et leur temps d'utilisation, pour lancer un son de l'un à l'autre et choisir celui qui joue les sons de tes amis. Un ami qui a la formule Extra voit le nom de tes appareils, sauf si tu coupes ses sons surprise.</li>
       <li>Si tu t'abonnes : ta formule, l'état de ton abonnement et ton numéro de client Stripe. Ton e-mail et ton pseudo sont envoyés à Stripe, qui gère le paiement et les factures. Ton numéro de carte reste chez Stripe.</li>
       <li>Tes signalements, pour modérer le site.</li>
+      <li>Si tu demandes le retrait d'un son, même sans compte : ton nom, ton e-mail et ton explication, pour traiter ta demande et te répondre. Seul l'administrateur les voit, et ils sont effacés quand la demande est classée.</li>
       <li>Des informations techniques, comme l'adresse IP, dans les journaux des hébergeurs, pour la sécurité.</li>
     </ul>
     <p>Si tu actives l'envoi dans le micro, ta voix est mélangée aux sons directement sur ton ordinateur. Elle n'est ni enregistrée, ni envoyée au site.</p>
@@ -352,7 +375,7 @@
 </template>
 
 <script src="vendor/supabase.js"></script>
-<script src="studio.js?v=32"></script>
-<script src="app.js?v=32"></script>
+<script src="studio.js?v=33"></script>
+<script src="app.js?v=33"></script>
 </body>
 </html>
