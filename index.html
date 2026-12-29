@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="apple-mobile-web-app-title" content="Soundboard">
 <link rel="preload" href="fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=29">
+<link rel="stylesheet" href="style.css?v=30">
 </head>
 <body>
 <header>
@@ -72,7 +72,7 @@
       <div class="preview"></div>
       <div class="fields">
         <label><span id="audio-label">Fichier audio</span> <input name="audio" type="file" accept="audio/*" required></label>
-        <label>Texte du bouton <input name="title" maxlength="40" required></label>
+        <label>Nom du son <input name="title" maxlength="40" required></label>
         <label>Image (facultatif) <input name="image" type="file" accept="image/*"></label>
         <button type="button" class="link drop-img" hidden>Retirer l'image</button>
       </div>
@@ -117,7 +117,7 @@
     <div class="editor">
       <div class="preview"></div>
       <div class="fields">
-        <label>Texte du bouton <input name="title" maxlength="40" required></label>
+        <label>Nom du son <input name="title" maxlength="40" required></label>
         <label>Image (facultatif) <input name="image" type="file" accept="image/*"></label>
         <button type="button" class="link drop-img" hidden>Retirer l'image</button>
       </div>
@@ -326,7 +326,7 @@
 </template>
 
 <script src="vendor/supabase.js"></script>
-<script src="studio.js?v=29"></script>
-<script src="app.js?v=29"></script>
+<script src="studio.js?v=30"></script>
+<script src="app.js?v=30"></script>
 </body>
 </html>

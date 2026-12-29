@@ -869,3 +869,13 @@ button.key:active,.key.playing{transform:translateY(4px);box-shadow:0 1px 0 var(
   #mt{padding:16px 12px}
 }
 #hz-now a.btn{display:grid;place-items:center;text-decoration:none}
+
+/* ---------- Textes du bouton ---------- */
+.pad.bare{--face:#0000;--edge:#0000;--text:#fff}
+.pad.folder.bare::before{background:var(--ink)}
+.text-acts{display:flex;gap:8px;margin-bottom:10px}
+.text-acts .btn{flex:1;min-height:40px;padding:6px 8px;font-size:14px;white-space:normal;line-height:1.15}
+.tools label.words{margin-bottom:8px}
+.tools label.words input{min-width:0;width:100%;min-height:42px;margin:0;padding:6px 10px}
+.bare-note{display:block;margin-top:8px}
+.tools [hidden],.stage [hidden]{display:none!important}

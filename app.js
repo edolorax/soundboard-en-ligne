@@ -897,31 +897,48 @@ const imageOf = x => !x.image_path ? null : x.is_public ? db.storage.from('image
 const INKS = { auto: '', blanc: '#fff', noir: '#3a0b06', jaune: '#ffcb2e', rouge: '#d92316' };
 const clamp = (v, min, max, def) => Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : def;
 const cleanBox = (o, d) => ({ x: clamp(o.x, -50, 150, d.x), y: clamp(o.y, -50, 150, d.y), w: clamp(o.w, 5, 500, d.w), h: clamp(o.h, 5, 500, d.h), r: clamp(o.r, -180, 180, 0) });
-function layoutOf(layout, text, hasImg) {
+const MAX_TEXTS = 5;
+const imageBox = i => i ? cleanBox(i, { x: 50, y: 50, w: 100, h: 100 }) : { x: 50, y: 50, w: 100, h: 100, r: 0 };
+function textBox(t, text, hasImg) {
   const size = text.length > 14 || text.split(/\s/).some(w => w.length > 9) ? 100 : 130;
   const dt = hasImg ? { x: 50, y: 80, w: 82, h: 82, r: 0 } : { x: 50, y: 50, w: size, h: size, r: 0 };
-  const t = layout?.t, i = layout?.i;
-  return {
-    t: { ...(t ? cleanBox(t, dt) : dt), c: t && INKS[t.c] ? t.c : 'auto', b: t ? !!t.b : hasImg },
-    i: i ? cleanBox(i, { x: 50, y: 50, w: 100, h: 100 }) : { x: 50, y: 50, w: 100, h: 100, r: 0 },
-  };
+  return { ...(t ? cleanBox(t, dt) : dt), c: t && INKS[t.c] ? t.c : 'auto', b: t ? !!t.b : hasImg };
+}
+/* Les textes du bouton. layout.x en donne la liste, même vide ; sans elle, il y a un seul texte, le nom.
+   s : ce qui est écrit ; null = le nom du son ou du dossier. p : disposition. */
+const textsOf = layout => Array.isArray(layout?.x)
+  ? layout.x.slice(0, MAX_TEXTS).map(p => ({ s: typeof p?.s === 'string' ? p.s.slice(0, 40) : null, p: p || {} }))
+  : [{ s: null, p: layout?.t || null }];
+// L'image cache-t-elle tout le carré, même penchée ?
+function covers({ x, y, w, h, r }) {
+  const a = r * Math.PI / 180;
+  return [[0, 0], [100, 0], [0, 100], [100, 100]].every(([cx, cy]) => {
+    const dx = cx - x, dy = cy - y;
+    return Math.abs(dx * Math.cos(a) + dy * Math.sin(a)) <= w / 2 + .5 && Math.abs(dy * Math.cos(a) - dx * Math.sin(a)) <= h / 2 + .5;
+  });
 }
 function fillPad(pad, { color, text, img, layout }) {
-  const L = layoutOf(layout, text, !!img);
+  const I = imageBox(layout?.i), texts = textsOf(layout).map(t => { const s = t.s ?? text; return { s, ...textBox(t.p, s, !!img), own: t.s !== null }; });
   [...COLORS, ...MORE].forEach(c => pad.classList.toggle('c-' + c, c === color));
+  // Une image plein cadre et rien d'autre : la couleur du bouton disparaît, même sur les bords.
+  pad.classList.toggle('bare', !!img && !texts.some(t => t.s.trim()) && covers(I));
+  if (texts.some(t => !t.own)) { pad.removeAttribute('aria-label'); pad.removeAttribute('title'); } else { pad.setAttribute('aria-label', text); pad.title = text; }
   let face = $('.face', pad);
-  if (!face) { face = el('span', { class: 'face' }); pad.replaceChildren(face); }
-  let pic = $('img', face), b = $('b', face);
-  if (!b) face.append(b = el('b'), el('i'));
+  if (!face) { face = el('span', { class: 'face' }, el('i')); pad.replaceChildren(face); }
+  let pic = $('img', face);
   if (!img) pic?.remove();
   else {
     if (!pic) face.prepend(pic = el('img', { alt: '', loading: 'lazy', draggable: 'false' }));
     if (pic.getAttribute('src') !== img) pic.setAttribute('src', img);
-    Object.assign(pic.style, { left: L.i.x + '%', top: L.i.y + '%', width: L.i.w + '%', height: L.i.h + '%', transform: `translate(-50%,-50%) rotate(${L.i.r}deg)` });
+    Object.assign(pic.style, { left: I.x + '%', top: I.y + '%', width: I.w + '%', height: I.h + '%', transform: `translate(-50%,-50%) rotate(${I.r}deg)` });
   }
-  b.textContent = text;
-  b.classList.toggle('band', L.t.b);
-  Object.assign(b.style, { left: L.t.x + '%', top: L.t.y + '%', color: INKS[L.t.c], transform: `translate(-50%,-50%) rotate(${L.t.r}deg) scale(${L.t.w / 100},${L.t.h / 100})` });
+  $$('b', face).slice(texts.length).forEach(b => b.remove());
+  texts.forEach((t, n) => {
+    let b = $$('b', face)[n];
+    if (!b) face.insertBefore(b = el('b'), $('i', face));
+    b.textContent = t.s; b.classList.toggle('band', t.b && !!t.s.trim());
+    Object.assign(b.style, { left: t.x + '%', top: t.y + '%', color: INKS[t.c], transform: `translate(-50%,-50%) rotate(${t.r}deg) scale(${t.w / 100},${t.h / 100})` });
+  });
   return pad;
 }
 function soundPad(s) {
@@ -1603,7 +1620,7 @@ $('#suggest-drop').addEventListener('click', async () => {
 });
 onSubmit($('#suggest-form'), async f => {
   const s = suggestFor, title = f.title.value.trim(), file = suggestEd.image();
-  if (!title) throw oops('Écris un texte pour le bouton.');
+  if (!title) throw oops('Donne un nom au son.');
   const image_mode = file ? 'nouvelle' : suggestEd.changed() && s.image_path ? 'aucune' : 'garder';
   const row = { sound_id: s.id, title, color: f.color.value, layout: suggestEd.layout(), image_mode };
   if (image_mode === 'garder' && title === s.title && row.color === s.color && !suggestEd.touched()) throw oops("Change le texte, l'image ou la couleur avant d'envoyer.");
@@ -1767,34 +1784,59 @@ function setupEditor(form, cls, fallback) {
   const inks = el('div', { class: 'inks', role: 'group', 'aria-label': 'Couleur du texte' }, ...Object.keys(INKS).map(k =>
     el('button', { type: 'button', 'data-ink': k, 'aria-label': 'Texte ' + k, title: k, style: INKS[k] ? `background:${INKS[k]}` : '', onclick: () => touch({ c: k }) }, k === 'auto' ? 'A' : '')));
   const onlyText = el('div', {}, inks, el('label', { class: 'chk' }, band, ' Fond derrière le texte'));
-  $('.preview', form).append(stage, el('div', { class: 'tools' }, seg, size.row, width.row, height.row, turnR.row, onlyText,
-    el('button', { type: 'button', class: 'link', onclick: () => { layout[cur] = cur === 'i' && img ? cover() : null; moved = true; paint(); } }, 'Remettre par défaut')));
+  // Le texte choisi. Tant qu'on n'y touche pas, le premier suit le nom.
+  const words = el('input', { type: 'text', maxlength: 40, oninput: () => { texts[cur].s = words.value; moved = true; paint(); } });
+  const wordsRow = el('label', { class: 'words' }, 'Écrit', words);
+  const add = el('button', { type: 'button', class: 'btn ghost-dark', onclick: () => {
+    const s = 'Texte', y = [50, 22, 78, 36, 64].find(y => !texts.some(t => Math.abs(textBox(t.p, t.s ?? text(), !!img).y - y) < 8)) ?? 50;
+    texts.push({ s, p: { ...textBox(null, s, !!img), x: 50, y } }); cur = texts.length - 1; moved = true; paint(); words.focus(); words.select();
+  } }, 'Ajouter un texte');
+  const cutText = el('button', { type: 'button', class: 'btn ghost-dark', onclick: () => { texts.splice(cur, 1); cur = texts.length ? Math.max(0, cur - 1) : 'i'; moved = true; paint(); } }, 'Supprimer ce texte');
+  const reset1 = el('button', { type: 'button', class: 'link', onclick: () => { if (cur === 'i') image = cover(); else texts[cur].p = null; moved = true; paint(); } }, 'Remettre par défaut');
+  const note = el('small', { class: 'bare-note' }, "L'image couvre tout : la couleur ne se voit pas sur le bouton.");
+  $('.preview', form).append(stage, el('div', { class: 'tools' }, seg, el('div', { class: 'text-acts' }, add, cutText), wordsRow, size.row, width.row, height.row, turnR.row, onlyText, reset1, note));
   const drop = $('.drop-img', form);
-  let img = null, blob = null, turn = 0, changed = false, moved = false, layout = { t: null, i: null }, cur = 't', ratio = 1;
+  let img = null, blob = null, turn = 0, changed = false, moved = false, texts = [{ s: null, p: null }], image = null, cur = 0, ratio = 1; // cur : numéro du texte choisi, ou 'i' pour l'image
   const text = () => form.title.value.trim() || fallback;
-  const box = () => layoutOf(layout, text(), !!img)[cur];
+  const some = () => cur === 'i' ? !!img : !!texts[cur];
+  const box = () => cur === 'i' ? imageBox(image) : textBox(texts[cur].p, texts[cur].s ?? text(), !!img);
+  const now = () => ({ i: image, x: texts.map(t => ({ ...textBox(t.p, t.s ?? text(), !!img), ...(t.s === null ? {} : { s: t.s }) })) });
   const cover = () => ({ x: 50, y: 50, w: 100 * Math.max(ratio, 1), h: 100 * Math.max(1 / ratio, 1), r: 0 });
   function touch(part) {
+    if (!some()) return;
     const n = { ...box(), ...part };
     for (const k of ['x', 'y', 'w', 'h', 'r']) n[k] = Math.round(n[k] * 10) / 10;
     Object.assign(n, cleanBox(n, n));
-    layout = { ...layout, [cur]: n }; moved = true; paint();
+    if (cur === 'i') image = n; else texts[cur].p = n;
+    moved = true; paint();
   }
   function paint() {
-    if (!img) cur = 't';
+    if (!some()) cur = texts.length ? 0 : 'i';
     drop.hidden = !img;
-    fillPad(pad, { color: form.color.value, text: text(), img, layout });
-    seg.replaceChildren(tabs(img ? [['t', 'Texte'], ['i', 'Image']] : [['t', 'Texte']], cur, k => { cur = k; paint(); }));
+    fillPad(pad, { color: form.color.value, text: text(), img, layout: now() });
+    const names = [...texts.map((t, n) => [n, texts.length > 1 ? 'Texte ' + (n + 1) : 'Texte']), ...(img ? [['i', 'Image']] : [])];
+    seg.hidden = !names.length;
+    seg.replaceChildren(names.length ? tabs(names, cur, k => { cur = k; paint(); }) : '');
+    const on = some(), isText = on && cur !== 'i';
+    add.hidden = texts.length >= MAX_TEXTS; cutText.hidden = onlyText.hidden = wordsRow.hidden = !isText;
+    note.hidden = !pad.classList.contains('bare');
+    for (const x of [size.row, width.row, height.row, turnR.row, reset1, sel, ...Object.values(hd)]) x.hidden = !on;
+    if (!on) return;
     const b = box();
     size.input.value = Math.max(b.w, b.h); width.input.value = b.w; height.input.value = b.h; turnR.input.value = b.r;
-    onlyText.hidden = cur !== 't'; band.checked = !!b.b;
+    if (isText) {
+      const s = texts[cur].s ?? form.title.value;
+      if (words.value !== s) words.value = s;
+      words.placeholder = texts[cur].s === null ? fallback : 'Vide';
+    }
+    band.checked = !!b.b;
     $$('button', inks).forEach(x => x.setAttribute('aria-pressed', x.dataset.ink === b.c));
     frameSel();
   }
-  const pxSize = () => { const b = box(), W = stage.clientWidth, t = $('b', pad); return cur === 'i' ? [b.w / 100 * W, b.h / 100 * W] : [t.offsetWidth * b.w / 100, t.offsetHeight * b.h / 100]; };
+  const pxSize = () => { const b = box(), W = stage.clientWidth, t = $$('b', pad)[cur]; return cur === 'i' ? [b.w / 100 * W, b.h / 100 * W] : [t.offsetWidth * b.w / 100, t.offsetHeight * b.h / 100]; };
   // Les poignées restent toujours dans le carré, même si l'élément en sort.
   function frameSel() {
-    const W = stage.clientWidth; if (!W) return;
+    const W = stage.clientWidth; if (!W || !some()) return;
     const b = box(), [w, h] = pxSize(), a = b.r * Math.PI / 180, cx = b.x / 100 * W, cy = b.y / 100 * W;
     Object.assign(sel.style, { width: w + 'px', height: h + 'px', left: cx - w / 2 + 'px', top: cy - h / 2 + 'px', transform: `rotate(${b.r}deg)` });
     for (const [k, dx, dy] of [['se', w / 2, h / 2], ['e', w / 2, 0], ['s', 0, h / 2], ['r', 0, -h / 2 - 18]]) {
@@ -1808,7 +1850,8 @@ function setupEditor(form, cls, fallback) {
   stage.addEventListener('pointerdown', e => {
     if (drag || e.button) return;
     const h = e.target.dataset.h;
-    if (!h) { const next = e.target.tagName === 'B' ? 't' : e.target.tagName === 'IMG' ? 'i' : cur; if (next !== cur) { cur = next; paint(); } }
+    if (!h) { const next = e.target.tagName === 'B' ? $$('b', pad).indexOf(e.target) : e.target.tagName === 'IMG' ? 'i' : cur; if (next !== cur) { cur = next; paint(); } }
+    if (!some()) return;
     stage.setPointerCapture(e.pointerId);
     drag = { id: e.pointerId, h, x: e.clientX, y: e.clientY, b: box(), px: pxSize() };
   });
@@ -1831,7 +1874,7 @@ function setupEditor(form, cls, fallback) {
   new ResizeObserver(frameSel).observe(stage);
   document.fonts.ready.then(frameSel);
   form.addEventListener('input', e => { if (e.target === form.title || e.target.name === 'color') paint(); });
-  drop.addEventListener('click', () => { turn++; form.image.value = ''; img = blob = null; changed = true; layout.i = null; paint(); });
+  drop.addEventListener('click', () => { turn++; form.image.value = ''; img = blob = null; changed = true; image = null; paint(); });
   form.image.addEventListener('change', async () => {
     const t = ++turn, file = form.image.files[0];
     $('.error', form).textContent = '';
@@ -1840,7 +1883,7 @@ function setupEditor(form, cls, fallback) {
       const p = await prepareImage(file, plan);
       if (t !== turn) return;
       blob = p.blob; ratio = p.ratio; img = URL.createObjectURL(blob); changed = true;
-      layout.i = cover(); cur = 'i';
+      image = cover(); cur = 'i';
     } catch (e) { form.image.value = ''; $('.error', form).textContent = explain(e); }
     paint();
   });
@@ -1850,8 +1893,8 @@ function setupEditor(form, cls, fallback) {
       form.reset();
       $$('input', premium).forEach(i => { i.disabled = plan === 'gratuit' && i.value !== item?.color; });
       premium.classList.toggle('locked', plan === 'gratuit'); lockNote.hidden = plan !== 'gratuit';
-      turn++; blob = null; changed = moved = false; cur = 't'; ratio = 1; img = item ? imageOf(item) : null;
-      layout = { t: item?.layout?.t || null, i: item?.layout?.i || null };
+      turn++; blob = null; changed = moved = false; cur = 0; ratio = 1; img = item ? imageOf(item) : null;
+      texts = textsOf(item?.layout); image = item?.layout?.i || null;
       if (item) {
         form.title.value = item.title ?? item.name; form.color.value = item.color;
         if (img) { const n = turn, pic = new Image(); pic.onload = () => { if (n === turn) ratio = pic.naturalWidth / pic.naturalHeight; }; pic.src = img; }
@@ -1859,7 +1902,11 @@ function setupEditor(form, cls, fallback) {
       $('.error', form).textContent = ''; paint();
     },
     frame: frameSel, image: () => blob, changed: () => changed, touched: () => moved,
-    layout: () => layout.t || layout.i ? layout : null,
+    layout: () => {
+      const kept = texts.filter(t => t.s === null || t.s.trim()), only = kept.length === 1 && kept[0].s === null;
+      if (only) return kept[0].p || image ? { t: kept[0].p, i: image } : null;
+      return { i: image, x: kept.map(t => ({ ...textBox(t.p, t.s ?? text(), !!img), ...(t.s === null ? {} : { s: t.s.trim() }) })) };
+    },
   };
 }
 const soundEd = setupEditor($('#sound-form'), '', 'Ton texte');
@@ -2019,7 +2066,7 @@ async function copyFile(from, to, path) {
 onSubmit(sf, async f => {
   const old = editing, title = f.title.value.trim();
   if (!source && (!old || newAudio)) throw oops('Attends que le fichier audio soit chargé.');
-  if (!title) throw oops('Écris un texte pour le bouton.');
+  if (!title) throw oops('Donne un nom au son.');
   const is_public = f.vis.value === 'public', kind = is_public ? 'public' : 'private';
   // Vérifié ici pour répondre avant l'envoi des fichiers ; la base l'impose de toute façon.
   if (is_public && !old?.is_public) {
