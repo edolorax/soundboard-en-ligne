@@ -857,9 +857,8 @@ button.key:active,.key.playing{transform:translateY(4px);box-shadow:0 1px 0 var(
 @media(max-width:760px){
   .fx-btn{top:4px;right:4px;width:29px;height:29px;border-radius:9px}
   .fx-btn svg{width:17px;height:17px}
-  .solo .picks{display:grid;grid-template-columns:repeat(6,1fr)}
-  .solo .picks button{grid-column:span 2;padding:13px 4px;font-size:16px}
-  .solo .picks button:nth-child(n+4){grid-column:span 3}
+  .solo .picks{display:grid;grid-template-columns:1fr 1fr}
+  .solo .picks button{padding:13px 4px;font-size:16px}
   .fx-row{grid-template-columns:78px 1fr 104px;gap:8px;font-size:15px}
   .mt-name{width:100%;margin:0}.mt-name small{min-width:0}.mt-name+.btn{flex:1}.mt-name input{flex:1;min-width:0;width:0}
   .mt-tools .btn{padding-left:14px;padding-right:14px}

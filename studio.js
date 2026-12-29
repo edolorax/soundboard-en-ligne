@@ -63,6 +63,8 @@ async function applyFx(buf, fx, from = 0, to = buf.duration) {
     if (sat || vol !== 1) {
       const drive = 1 + sat * sat * 30, top = Math.tanh(drive), gain = vol * (1 - .35 * sat);
       x = x.map(sat ? v => Math.tanh(v * drive) / top * gain : v => v * gain);
+      // Au-dessus de 100 %, les pointes sont arrondies au lieu d'être coupées net : plus fort, sans craquer.
+      if (vol > 1) x = x.map(v => { const a = Math.abs(v); return a <= .7 ? v : Math.sign(v) * (.7 + .3 * Math.tanh((a - .7) / .3)); });
     }
     chans.push(x);
   }
@@ -92,7 +94,7 @@ const FX_ROWS = [
   ['speed', 'Vitesse', -1, 1, .05, v => +(2 ** v).toFixed(2), f => Math.log2(f), f => f === 1 ? 'normale' : `× ${num(f)}`],
   ['pitch', 'Hauteur', -12, 12, 1, v => v, f => f, f => f ? `${f > 0 ? '+' : '−'}${Math.abs(f)}, plus ${f > 0 ? 'aigu' : 'grave'}` : 'normale'],
   ['sat', 'Saturation', 0, 100, 5, v => v / 100, f => f * 100, f => f ? num(f * 100, 0) + ' %' : 'aucune'],
-  ['vol', 'Volume', 0, 150, 5, v => v / 100, f => f * 100, f => num(f * 100, 0) + ' %'],
+  ['vol', 'Volume', 0, 300, 5, v => v / 100, f => f * 100, f => num(f * 100, 0) + ' %'],
 ];
 // Les quatre curseurs, avec des réglages tout faits. fx est modifié sur place ; done() est appelé quand on relâche.
 function fxControls(fx, moved, done) {
@@ -155,6 +157,7 @@ function toEditor(buf, title, color) {
 const onlyFor = (plan, title, text) => empty(title, text, 'Voir les formules', () => { location.hash = '#/premium'; });
 
 /* ---------- Montage (Extra) ----------
+   En pause : aucune page n'y mène pour l'instant. Pour le remettre, rajouter la page « montage » dans render() et son bouton dans listTop() (app.js).
    Des morceaux de sons posés sur 5 pistes. at : début dans le montage ; from, to : partie gardée du son d'origine. En secondes. */
 const LANES = 5, LANE_H = 64, TOP = 60;
 const mt = { owner: null, id: null, name: '', clips: [], sel: null, head: 0, px: 0, past: [], nodes: [], playing: false, sounds: new Map() };
@@ -470,7 +473,7 @@ function partyNotes() {
   const btn = (text, onclick) => el('button', { type: 'button', onclick }, text), see = () => el('a', { href: '#/hasard' }, 'Voir');
   return parties.filter(p => p.active).flatMap(p => p.host === me.id ? [el('span', {}, el('b', {}, 'Mode hasard'), ' activé.'), see(), btn('Arrêter', stopParty)]
     : p.joined ? [el('span', {}, el('b', {}, 'Mode hasard'), ` avec ${p.username}.`), btn('Quitter', () => leaveParty(p))]
-      : [el('span', {}, el('b', {}, p.username), ` t'invite au mode hasard : un son peut jouer chez toi, ${between(p)}.`), btn('Rejoindre', () => joinParty(p)), btn('Refuser', () => leaveParty(p))]);
+      : [el('span', {}, el('b', {}, p.username), ` t'invite au mode hasard : un son peut jouer chez toi, ${between(p)}${p.fx.includes('vol') ? ", jusqu'à 3 fois plus fort" : ''}.`), btn('Rejoindre', () => joinParty(p)), btn('Refuser', () => leaveParty(p))]);
 }
 async function partyPage(stale) {
   if (!me) return main.replaceChildren(empty('Mode hasard', "Un son au hasard, à un moment au hasard, chez toi ou chez un ami. Crée un compte pour jouer.", 'Créer un compte', () => openAuth('signup')));
@@ -513,7 +516,7 @@ function partyForm() {
     el('h3', {}, 'Quels sons ?'), pick,
     el('h3', {}, 'Tous les combien ?'), el('div', { class: 'chips' }, ...quick.map(([a, b]) => el('button', { type: 'button', onclick: () => { hz.min = a; hz.max = b; const [x, y] = $$('input', range); x.value = a; y.value = b; } }, `${a} à ${b} min`))), range,
     el('h3', {}, 'Effets au hasard'), el('div', { class: 'pills' }, ...HZ_FX.map(([k, name]) => check1(name, hz.fx.has(k), put(hz.fx, k), !extra))),
-    el('small', {}, extra ? 'Coche ce qui doit changer à chaque son.' : 'Avec Extra, chaque son peut avoir une vitesse, une hauteur, une saturation et un volume au hasard.'),
+    el('small', {}, extra ? 'Coche ce qui doit changer à chaque son. Le volume va de 80 à 300 %.' : 'Avec Extra, chaque son peut avoir une vitesse, une hauteur, une saturation et un volume au hasard.'),
     el('p', { class: 'error', role: 'alert' }), el('button', { class: 'btn red wide', id: 'hz-go' }));
   onSubmit(form, async () => {
     if (hz.max < hz.min) [hz.min, hz.max] = [hz.max, hz.min];

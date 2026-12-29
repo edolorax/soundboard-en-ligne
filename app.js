@@ -980,7 +980,7 @@ let sort = 'top', query = '', span = 0, wanted = '', tab = 'tout', run = 0;
 async function render() {
   const mine = ++run, [, page, id] = location.hash.split('/');
   const text = page && $('#page-' + CSS.escape(page));
-  const cur = page === 'liste' || page === 'dossier' ? 'liste' : page === 'signalements' && admin ? page : ['app', 'sortie', 'premium', 'amis', 'podium', 'joueur', 'comptes', 'montage', 'hasard'].includes(page) ? page : text ? 'texte' : 'accueil';
+  const cur = page === 'liste' || page === 'dossier' ? 'liste' : page === 'signalements' && admin ? page : ['app', 'sortie', 'premium', 'amis', 'podium', 'joueur', 'comptes', 'hasard'].includes(page) ? page : text ? 'texte' : 'accueil';
   $$('[data-nav]').forEach(a => a.dataset.nav === cur ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const stale = () => mine !== run;
   $('#add').hidden = cur !== 'accueil' && cur !== 'joueur';
@@ -996,7 +996,6 @@ async function render() {
     else if (cur === 'accueil') await home(stale);
     else if (cur === 'podium') await podiumPage(stale);
     else if (cur === 'comptes') await accountsPage(stale);
-    else if (cur === 'montage') await montagePage(stale);
     else if (cur === 'hasard') await partyPage(stale);
     else if (cur === 'joueur') await playerPage(id, stale);
     else if (cur === 'amis') {
@@ -1090,7 +1089,6 @@ function listTop() {
       el('button', { type: 'button', class: pending ? 'live' : '', 'aria-pressed': String(mine), onclick: go(tab === 'propositions' ? 'propositions' : 'miens') }, 'Mes créations'),
       el('button', { type: 'button', 'aria-pressed': String(tab === 'favoris'), onclick: go('favoris') }, 'Mes favoris'),
       el('button', { type: 'button', onclick: () => openKeys() }, 'Raccourcis'),
-      el('button', { type: 'button', onclick: () => { location.hash = '#/montage'; } }, 'Montage'),
       el('button', { type: 'button', onclick: () => { location.hash = '#/hasard'; } }, 'Mode hasard')));
 }
 const plusPad = (text, onclick, cls = '') => el('button', { class: 'plus ' + cls, type: 'button', onclick }, el('b', { 'aria-hidden': 'true' }, '+'), text);
@@ -1549,7 +1547,7 @@ function friendIcon(s) {
 }
 // Ce que l'autre pourra faire chez toi, selon sa formule.
 function powers(p) {
-  const text = { extra: ["Des sons surprise, n'importe quand", `${p.username} a la formule Extra : ce compte peut lancer des sons chez toi sans prévenir, voir le nom de tes appareils et choisir lequel joue.`],
+  const text = { extra: ["Des sons surprise, n'importe quand", `${p.username} a la formule Extra : ce compte peut lancer des sons chez toi sans prévenir, jusqu'à 3 fois plus fort, voir le nom de tes appareils et choisir lequel joue.`],
     premium: ["Des sons surprise, n'importe quand", `${p.username} a la formule Premium : ce compte peut lancer des sons chez toi sans prévenir, sur l'appareil que tu utilises le plus.`] }[p.plan]
     || ['Pas de sons surprise pour le moment', `${p.username} a la formule Gratuite. Avec Premium ou Extra, ce compte pourrait lancer des sons chez toi sans prévenir.`];
   return el('span', { class: 'powers' }, el('b', {}, text[0]), text[1], el('small', {}, 'Tu peux tout couper avec « Ne pas déranger », ou seulement ses sons.'));
