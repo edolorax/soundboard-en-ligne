@@ -119,7 +119,12 @@ function openFx(s) {
   const hear = async () => {
     const t = ++turn;
     audio();
-    try { const buf = await readySound({ ...s, fx: { ...fx } }); if (t === turn && dlg.open) startBuffer('preview', buf, 0, false, buf.duration); } catch { toast("Ce son n'a pas pu être chargé."); }
+    try { const buf = await readySound({ ...s, fx: { ...fx } }); if (t !== turn || !dlg.open) return;
+      // Comme un vrai lancement : le son sort sur les appareils cochés dans l'onglet Sortie. « ami- » le garde hors du micro.
+      const { here, send } = targets();
+      if (here) startBuffer('preview', buf, 0, false, buf.duration);
+      send('play', { ...s, id: 'ami-' + s.id, fx: { ...fx }, duration_ms: Math.round(s.duration_ms / fx.speed) });
+    } catch { toast("Ce son n'a pas pu être chargé."); }
   };
   const keep = async e => {
     const b = e.currentTarget; b.disabled = true;
@@ -440,11 +445,15 @@ async function listMontages() {
 /* ---------- Mode hasard (Premium et Extra) ----------
    La base tire au sort l'heure, le son et la personne, et ne les dit à personne d'avance. */
 let parties = [];
-const hz = { owner: null, friends: new Set(), source: 'site', min: 5, max: 10, fx: new Set() };
+const hz = { owner: null, friends: new Set(), source: 'site', min: 300, max: 600, secs: false, fx: new Set() };
 const HZ_FX = [['speed', 'Vitesse'], ['pitch', 'Hauteur'], ['sat', 'Saturation'], ['vol', 'Volume']];
 const myParty = () => parties.find(p => p.host === me?.id);
-const mins = s => s < 60 ? `${s} secondes` : `${num(s / 60, 1)} minute${s >= 120 ? 's' : ''}`;
-const between = p => p.min_s === p.max_s ? `environ toutes les ${mins(p.min_s)}` : `toutes les ${num(p.min_s / 60, 1)} à ${mins(p.max_s)}`;
+// En secondes jusqu'à une minute, ou quand les minutes ne tombent pas juste.
+const inSecs = (a, b) => b <= 60 || a % 30 > 0 || b % 30 > 0;
+const between = ({ min_s: a, max_s: b }) => {
+  const secs = inSecs(a, b), show = s => num(secs ? s : s / 60, 1), unit = secs ? 'secondes' : b < 120 ? 'minute' : 'minutes';
+  return a === b ? `environ toutes les ${show(a)} ${unit}` : `toutes les ${show(a)} à ${show(b)} ${unit}`;
+};
 async function loadParties() {
   const who = me, list = who ? check(await db.rpc('my_parties')) : [];
   if (who !== me) return;
@@ -457,8 +466,8 @@ async function partyTick() {
   if (ctx.state === 'running') check(await db.rpc('party_tick'));
 }
 // L'horloge tourne à part : dans un onglet caché, les minuteries normales sont trop ralenties.
-try { new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 10000)']))).onmessage = () => partyTick().catch(console.error); }
-catch { setInterval(() => partyTick().catch(console.error), 10000); }
+try { new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 5000)']))).onmessage = () => partyTick().catch(console.error); }
+catch { setInterval(() => partyTick().catch(console.error), 5000); }
 setInterval(() => { if (me && location.hash === '#/hasard' && !document.hidden) loadParties().catch(console.error); }, 20000);
 // Après un rechargement, le navigateur attend un geste avant de laisser jouer un son.
 document.addEventListener('pointerdown', () => { if (me && parties.some(p => p.active && p.joined)) audio(); });
@@ -481,7 +490,7 @@ async function partyPage(stale) {
   if (stale()) return;
   if (hz.owner !== me.id) {
     const p = myParty();
-    Object.assign(hz, { owner: me.id, friends: new Set(p?.members.filter(m => m.id !== me.id).map(m => m.id)), source: p?.source || 'site', min: p ? p.min_s / 60 : 5, max: p ? p.max_s / 60 : 10, fx: new Set(p?.fx) });
+    Object.assign(hz, { owner: me.id, friends: new Set(p?.members.filter(m => m.id !== me.id).map(m => m.id)), source: p?.source || 'site', min: p?.min_s || 300, max: p?.max_s || 600, secs: !!p && inSecs(p.min_s, p.max_s), fx: new Set(p?.fx) });
   }
   main.replaceChildren(el('div', { class: 'bar' }, el('h1', {}, 'Mode hasard')), el('p', { class: 'hint' }, 'Un son au hasard, à un moment au hasard, chez toi ou chez un ami. Personne ne sait quand, quoi, ni sur qui.'), el('div', { class: 'outs', id: 'hz' }, el('section', { class: 'panel', id: 'hz-now' }), limits().chez ? partyForm() : ''));
   paintParty();
@@ -494,7 +503,7 @@ function paintParty() {
   box.replaceChildren(el('h2', {}, live.length ? 'En cours' : limits().chez ? 'Pas encore lancé' : 'Avec tes amis'),
     ...live.flatMap(p => [el('p', {}, p.host === me.id ? `Ta partie : un son ${between(p)}.` : `Partie de ${p.username} : un son ${between(p)}.`), ...who(p),
       ...(p.host === me.id ? [btn('Arrêter', 'ghost-dark', stopParty)] : p.joined ? [btn('Quitter', 'ghost-dark', () => leaveParty(p))] : [btn('Rejoindre', 'red', () => joinParty(p)), btn('Refuser', 'ghost-dark', () => leaveParty(p))])]),
-    ...(live.length ? [el('small', {}, "Garde le site ou l'app ouvert : le son joue seulement chez les joueurs prêts, sur leur appareil le plus utilisé.")]
+    ...(live.length ? [el('small', {}, "Garde le site ou l'app ouvert : le son joue seulement chez les joueurs prêts, sur l'appareil coché dans l'onglet Sortie, sinon sur le plus utilisé.")]
       : limits().chez ? [el('p', {}, 'Règle la partie, puis lance-la. Tu peux jouer seul ou inviter des amis : chacun accepte avant de jouer.')]
         : [el('p', {}, 'Un ami en Premium ou Extra peut t\'inviter : tu joues gratuitement. Pour lancer tes propres parties, il te faut Premium.'), el('a', { class: 'btn red wide', href: '#/premium' }, 'Voir les formules')]));
   const go = $('#hz-go'); if (go) go.textContent = myParty()?.active ? 'Appliquer les changements' : 'Lancer le mode hasard';
@@ -505,16 +514,23 @@ function partyForm() {
   if (!extra) hz.fx.clear();
   const check1 = (name, on, change, off) => el('label', { class: 'pill' }, el('input', { type: 'checkbox', checked: on ? '' : null, disabled: off ? '' : null, onchange: e => change(e.target.checked) }), name);
   const put = (set, k) => on => { on ? set.add(k) : set.delete(k); };
-  const time = (key, label) => el('label', {}, label, el('input', { type: 'number', min: .5, max: 180, step: .5, required: '', inputmode: 'decimal', value: hz[key], oninput: e => { hz[key] = +e.target.value; } }));
-  const quick = [[1, 3], [5, 10], [15, 30]], pick = el('select', { 'aria-label': 'Sons à utiliser', onchange: e => { hz.source = e.target.value; } },
+  // hz.min et hz.max sont en secondes ; l'affichage suit l'unité choisie.
+  const box = key => el('input', { type: 'number', step: 'any', required: '', inputmode: 'decimal', oninput: e => { hz[key] = +e.target.value * (hz.secs ? 1 : 60); } });
+  const low = box('min'), high = box('max'), unit = el('select', { 'aria-label': 'Unité', onchange: e => { hz.secs = e.target.value === 's'; showTime(); } }, el('option', { value: 's' }, 'secondes'), el('option', { value: 'm' }, 'minutes'));
+  const showTime = () => {
+    unit.value = hz.secs ? 's' : 'm';
+    for (const [node, v] of [[low, hz.min], [high, hz.max]]) { node.min = hz.secs ? 30 : .5; node.max = hz.secs ? 10800 : 180; node.value = +(hz.secs ? v : v / 60).toFixed(2); }
+  };
+  const quick = [[30, 60, '30 s à 1 min'], [60, 180, '1 à 3 min'], [300, 600, '5 à 10 min'], [900, 1800, '15 à 30 min']], pick = el('select', { 'aria-label': 'Sons à utiliser', onchange: e => { hz.source = e.target.value; } },
     ...[['site', 'Tous les sons du site'], ['favoris', 'Mes favoris'], ['miens', 'Mes créations'], ...folders.map(f => ['dossier:' + f.id, 'Dossier : ' + f.name])].map(([v, t]) => el('option', { value: v, selected: hz.source === v ? '' : null }, t)));
   hz.source = pick.value;
-  const range = el('div', { class: 'hz-time' }, time('min', 'Entre (min)'), time('max', 'et (min)'));
+  const range = el('div', { class: 'hz-time' }, el('label', {}, 'Entre', low), el('label', {}, 'et', high), el('label', {}, 'Unité', unit));
+  showTime();
   form.append(el('h2', {}, 'Ta partie'),
     el('h3', {}, 'Qui joue ?'), el('div', { class: 'pills' }, check1('Toi', true, () => {}, true), ...list.map(f => check1(f.username, hz.friends.has(f.id), put(hz.friends, f.id)))),
     list.length ? '' : el('small', {}, "Tu peux jouer seul. Ajoute des amis pour les inviter."),
     el('h3', {}, 'Quels sons ?'), pick,
-    el('h3', {}, 'Tous les combien ?'), el('div', { class: 'chips' }, ...quick.map(([a, b]) => el('button', { type: 'button', onclick: () => { hz.min = a; hz.max = b; const [x, y] = $$('input', range); x.value = a; y.value = b; } }, `${a} à ${b} min`))), range,
+    el('h3', {}, 'Tous les combien ?'), el('div', { class: 'chips' }, ...quick.map(([a, b, name]) => el('button', { type: 'button', onclick: () => { Object.assign(hz, { min: a, max: b, secs: b <= 60 }); showTime(); } }, name))), range,
     el('h3', {}, 'Effets au hasard'), el('div', { class: 'pills' }, ...HZ_FX.map(([k, name]) => check1(name, hz.fx.has(k), put(hz.fx, k), !extra))),
     el('small', {}, extra ? 'Coche ce qui doit changer à chaque son. Le volume va de 80 à 300 %.' : 'Avec Extra, chaque son peut avoir une vitesse, une hauteur, une saturation et un volume au hasard.'),
     el('p', { class: 'error', role: 'alert' }), el('button', { class: 'btn red wide', id: 'hz-go' }));
@@ -522,8 +538,8 @@ function partyForm() {
     if (hz.max < hz.min) [hz.min, hz.max] = [hz.max, hz.min];
     const alone = !hz.friends.size, on = myParty()?.active;
     audio();
-    check(await db.rpc('party_start', { src: hz.source, min_s: Math.round(hz.min * 60), max_s: Math.round(hz.max * 60), effects: [...hz.fx], friends: [...hz.friends] }));
-    const [x, y] = $$('input', range); x.value = hz.min; y.value = hz.max;
+    check(await db.rpc('party_start', { src: hz.source, min_s: Math.round(hz.min), max_s: Math.round(hz.max), effects: [...hz.fx], friends: [...hz.friends] }));
+    showTime();
     await loadParties(); await partyTick(); await loadParties();
     toast(on ? 'Partie mise à jour.' : alone ? "C'est parti. Garde le site ou l'app ouvert." : "C'est parti ! Tes amis ont reçu ton invitation.");
   });

@@ -809,7 +809,8 @@ button.key:active,.key.playing{transform:translateY(4px);box-shadow:0 1px 0 var(
 .pill input{width:20px;height:20px;margin:0;accent-color:var(--red)}
 .pill:has(:disabled){opacity:.6;cursor:default}
 #hz-form select{width:100%;min-height:48px;border:2px solid var(--ink);border-radius:12px;background:#fff;color:inherit;font:600 16px Figtree,sans-serif;padding:8px 12px}
-.hz-time{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.hz-time{display:grid;grid-template-columns:1fr 1fr 1.25fr;gap:10px}
+#hz-form .hz-time select{margin-top:5px;min-height:48px}
 .hz-time label{font-weight:700}
 .hz-time input,.mt-acts input{display:block;width:100%;min-height:48px;border:2px solid var(--ink);border-radius:12px;background:#fff;padding:8px 12px;margin-top:5px}
 #hz-form .btn.wide{margin-top:16px}

@@ -60,7 +60,7 @@ function explain(e) {
     lancer_places: `Tu as déjà coché ${limits().chez} amis, c'est le maximum de ta formule. Décoches-en un dans l'onglet Sortie.`,
     lancer_calme: 'Cette personne est en mode Ne pas déranger.', lancer_appareil: "Choisir l'appareil d'un ami est réservé à la formule Extra.", lancer_absent: "Cet appareil n'existe plus chez ton ami.", lancer_vite: 'Doucement ! Attends deux secondes.',
     limite_montages: 'Tu as déjà 30 montages, le maximum. Supprimes-en un pour en créer un autre.', hasard_formule: 'Lancer le mode hasard demande la formule Premium ou Extra.', hasard_effets: 'Les effets au hasard sont réservés à la formule Extra.',
-    hasard_temps: 'Choisis un temps entre 0,5 et 180 minutes.', hasard_fini: 'Cette partie est terminée.' };
+    hasard_temps: 'Choisis un temps entre 30 secondes et 180 minutes.', hasard_fini: 'Cette partie est terminée.' };
   for (const k in known) if (m.includes(k)) return known[k];
   if (/row-level security/.test(m) && /"messages"/.test(m)) return "Impossible d'envoyer : vous n'êtes plus amis, ou ce son n'est plus public.";
   if (/invalid login/i.test(m)) return 'E-mail ou mot de passe incorrect.';
@@ -1321,7 +1321,9 @@ async function onSurprise({ sender, username, sound, phase = 'play', device, gam
   const end = () => { clearTimeout(remoteHolds.get(key)); remoteHolds.delete(key); finish(s); };
   if (phase === 'up') { if (held) end(); return; }
   if (calm() || (dnd && sender !== me?.id) || (!game && friends.find(f => f.id === sender)?.muted)) return;
-  const rank = rankFor(device), since = Date.now();
+  // Mode hasard : le son sort sur les appareils cochés dans l'onglet Sortie, s'il y en a un de connecté.
+  const chosen = game ? devices.filter(d => d.plays && (d.id === DEVICE || online.has(d.id))) : [];
+  const rank = chosen.length ? (chosen.some(d => d.id === DEVICE) ? 0 : -1) : rankFor(device), since = Date.now();
   if (rank < 0) return;
   if (rank) {
     await new Promise(done => setTimeout(done, rank * 700));
