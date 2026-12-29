@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="apple-mobile-web-app-title" content="Soundboard">
 <link rel="preload" href="fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=25">
+<link rel="stylesheet" href="style.css?v=26">
 </head>
 <body>
 <header>
@@ -165,6 +165,12 @@
   <div id="pick-body" data-solo></div>
 </dialog>
 
+<dialog id="dlg-fx" aria-labelledby="fx-title">
+  <button type="button" class="close" aria-label="Fermer">×</button>
+  <h2 id="fx-title">Effets</h2>
+  <div id="fx-body"></div>
+</dialog>
+
 <dialog id="dlg-keys" aria-labelledby="keys-title" tabindex="-1">
   <button type="button" class="close" aria-label="Fermer">×</button>
   <h2 id="keys-title">Raccourcis clavier</h2>
@@ -244,6 +250,7 @@
         <li>300 favoris</li>
         <li>Lance tes sons chez 10 amis, par surprise</li>
         <li>Le son part sur l'appareil qu'ils utilisent le plus</li>
+        <li>Mode hasard : un son au hasard, n'importe quand, chez toi ou un ami</li>
         <li>16 couleurs de boutons</li>
         <li>Ton pseudo en doré brillant</li>
       </ul>
@@ -261,6 +268,9 @@
         <li>Lance tes sons chez 50 amis</li>
         <li>Choisis sur quel appareil de ton ami le son joue</li>
         <li>Ton pseudo en émeraude, encore plus brillant</li>
+        <li>Effets sur tous les sons : vitesse, hauteur, saturation, volume</li>
+        <li>Montage : assemble plusieurs sons en un seul</li>
+        <li>Effets au hasard dans le mode hasard</li>
         <li>Des images animées sur tes boutons</li>
         <li>Raccourcis clavier : une touche, un son, sur tous tes appareils</li>
       </ul>
@@ -280,7 +290,7 @@
       <li>la voix, la photo ou les informations de quelqu'un sans son accord.</li>
     </ul>
     <p>Un son qui ne respecte pas ces règles peut être retiré. Pour en signaler un, clique sur les trois points sous le son, puis sur « Signaler ce son ».</p>
-    <p>Ces règles valent aussi pour les messages et les sons lancés entre amis. Si quelqu'un t'embête, ouvre la conversation, clique sur les trois points, puis sur « Bloquer cette personne ». Au même endroit, tu peux seulement couper ses sons surprise. Le mode Ne pas déranger coupe ceux de tout le monde.</p>
+    <p>Ces règles valent aussi pour les messages et les sons lancés entre amis. Si quelqu'un t'embête, ouvre la conversation, clique sur les trois points, puis sur « Bloquer cette personne ». Au même endroit, tu peux seulement couper ses sons surprise. Le mode Ne pas déranger coupe ceux de tout le monde. Le mode hasard joue seulement chez ceux qui ont accepté l'invitation.</p>
   </article>
 </template>
 
@@ -297,7 +307,8 @@
       <li>Tes sons privés, votes, favoris et dossiers, pour faire fonctionner ta liste. Les autres utilisateurs ne les voient pas.</li>
       <li>Tes propositions de titre ou d'image : seul l'auteur du son les voit, avec ton pseudo.</li>
       <li>Les amis chez qui tu lances des sons, l'appareil choisi et l'heure du dernier lancement, pour respecter les limites des formules.</li>
-      <li>Tes raccourcis clavier et ton mode Ne pas déranger, pour les retrouver sur tous tes appareils.</li>
+      <li>Tes raccourcis clavier, tes effets, tes montages et ton mode Ne pas déranger, pour les retrouver sur tous tes appareils.</li>
+      <li>Tes parties en mode hasard : tes réglages, les joueurs et leur dernière connexion à la partie. Les joueurs d'une partie voient qui y participe.</li>
       <li>Tes amis, les personnes que tu bloques et vos messages. Sur le site, seuls toi et ton ami les voyez. Ils ne sont pas chiffrés de bout en bout : n'y mets pas de mot de passe ni d'information sensible.</li>
       <li>Le nom de tes appareils connectés et leur temps d'utilisation, pour lancer un son de l'un à l'autre et choisir celui qui joue les sons de tes amis. Un ami qui a la formule Extra voit le nom de tes appareils, sauf si tu coupes ses sons surprise.</li>
       <li>Tes signalements, pour modérer le site.</li>
@@ -316,6 +327,7 @@
 </template>
 
 <script src="vendor/supabase.js"></script>
-<script src="app.js?v=25"></script>
+<script src="studio.js?v=26"></script>
+<script src="app.js?v=26"></script>
 </body>
 </html>

@@ -29,6 +29,7 @@ const ICONS = {
   star: 'm12 3 2.8 5.8 6.2.9-4.5 4.4 1.1 6.3L12 17.4l-5.6 3 1.1-6.3L3 9.7l6.2-.9z',
   friend: 'M10 11a3.6 3.6 0 1 0 0-7.2 3.6 3.6 0 0 0 0 7.2zM3 20c0-4 3-6.3 7-6.3s7 2.3 7 6.3M19.5 6.5v6M16.5 9.5h6',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
+  fx: 'M6 4v6M6 14v6M12 4v2M12 10v10M18 4v9M18 17v3M3.5 12h5M9.5 8h5M15.5 15h5',
 };
 function icon(name, label, onclick, pressed) {
   const b = el('button', { class: 'ico', type: 'button', 'aria-label': label, title: label, onclick, 'aria-pressed': pressed === undefined ? null : String(pressed) });
@@ -57,7 +58,9 @@ function explain(e) {
     limite_duree: `Ce son est trop long : ${limits().secondes} secondes maximum avec ta formule.`, couleur_formule: 'Cette couleur est réservée aux formules Premium et Extra.', image_formule: 'Les images animées sont réservées à la formule Extra.',
     lancer_formule: 'Lancer un son chez un ami demande la formule Premium ou Extra.', lancer_ami: "Vous n'êtes plus amis.", lancer_coupe: 'Cette personne ne reçoit pas tes sons surprise pour le moment.', lancer_son: "Ce son n'est plus public.",
     lancer_places: `Tu as déjà coché ${limits().chez} amis, c'est le maximum de ta formule. Décoches-en un dans l'onglet Sortie.`,
-    lancer_calme: 'Cette personne est en mode Ne pas déranger.', lancer_appareil: "Choisir l'appareil d'un ami est réservé à la formule Extra.", lancer_absent: "Cet appareil n'existe plus chez ton ami.", lancer_vite: 'Doucement ! Attends deux secondes.' };
+    lancer_calme: 'Cette personne est en mode Ne pas déranger.', lancer_appareil: "Choisir l'appareil d'un ami est réservé à la formule Extra.", lancer_absent: "Cet appareil n'existe plus chez ton ami.", lancer_vite: 'Doucement ! Attends deux secondes.',
+    limite_montages: 'Tu as déjà 30 montages, le maximum. Supprimes-en un pour en créer un autre.', hasard_formule: 'Lancer le mode hasard demande la formule Premium ou Extra.', hasard_effets: 'Les effets au hasard sont réservés à la formule Extra.',
+    hasard_temps: 'Choisis un temps entre 0,5 et 180 minutes.', hasard_fini: 'Cette partie est terminée.' };
   for (const k in known) if (m.includes(k)) return known[k];
   if (/row-level security/.test(m) && /"messages"/.test(m)) return "Impossible d'envoyer : vous n'êtes plus amis, ou ce son n'est plus public.";
   if (/invalid login/i.test(m)) return 'E-mail ou mot de passe incorrect.';
@@ -130,7 +133,8 @@ function stop(id) {
   padsOf(id).forEach(p => p.classList.remove('playing', 'looping'));
 }
 // Un clic = une lecture. Le même son se coupe et repart, les autres continuent.
-const lengthOf = s => Math.min(MAX, (s.duration_ms || 10000) / 1000 + .05);
+const lengthOf = s => Math.min(s.fx ? MAX * 2 : MAX, // ralenti, un son peut durer deux fois plus
+  (s.duration_ms || 10000) / 1000 + .05);
 async function play(s, loop = false) {
   audio();
   stop(s.id);
@@ -138,7 +142,7 @@ async function play(s, loop = false) {
   asked.set(s.id, turn);
   padsOf(s.id).forEach(p => p.classList.add('loading'));
   try {
-    const buf = await load(s);
+    const buf = await readySound(s);
     if (asked.get(s.id) !== turn) return;
     startBuffer(s.id, buf, 0, loop, lengthOf(s));
   } catch { toast("Ce son n'a pas pu être chargé."); }
@@ -310,7 +314,7 @@ function showUp() {
 setInterval(() => { if (me && !document.hidden) db.rpc('device_used', { dev: DEVICE }).then(check).catch(console.error); }, 300000);
 const tellDevices = () => { if (lineUp) line.send({ type: 'broadcast', event: 'devices', payload: {} }); };
 // Rattrape ce qui est arrivé pendant une coupure ou quand la page était cachée.
-const catchUp = () => { if (me) loadFriends().then(() => chatWith && $('#chat') && loadChat()).catch(console.error); };
+const catchUp = () => { if (me) loadParties().catch(console.error); if (me) loadFriends().then(() => chatWith && $('#chat') && loadChat()).catch(console.error); };
 async function connectLine() {
   if (line) { db.removeChannel(line); line = null; }
   lineUp = false; devices = []; online = new Set();
@@ -321,6 +325,8 @@ async function connectLine() {
     .on('broadcast', { event: 'message' }, ({ payload }) => onMessage(payload).catch(console.error))
     .on('broadcast', { event: 'pris' }, ({ payload }) => taken.set(payload.key, Date.now()))
     .on('broadcast', { event: 'etat' }, ({ payload }) => fresh.set(payload.id, { ...payload, at: Date.now() }))
+    .on('broadcast', { event: 'effets' }, () => loadFx().catch(console.error))
+    .on('broadcast', { event: 'partie' }, () => loadParties().catch(console.error))
     .on('broadcast', { event: 'raccourcis' }, () => loadKeys().catch(console.error))
     .on('broadcast', { event: 'surprise' }, ({ payload }) => onSurprise(payload))
     .on('broadcast', { event: 'play' }, ({ payload }) => {
@@ -357,9 +363,10 @@ function targets() {
   const here = !on.length || others.length < on.length, ready = lineUp && others.some(d => online.has(d.id));
   if (!here && !ready) toast(others.map(d => d.name).join(', ') + ' : pas connecté. Ouvre le site ou l\'app dessus, ou change la sortie.');
   const l = line, to = others.map(d => d.id);
-  return { here, ready, send: (event, s, more) => ready && l.send({ type: 'broadcast', event, payload: { from: DEVICE, to, ...more, sound: { id: s.id, is_public: s.is_public, audio_path: s.audio_path, title: s.title, duration_ms: s.duration_ms } } }) };
+  return { here, ready, send: (event, s, more) => ready && l.send({ type: 'broadcast', event, payload: { from: DEVICE, to, ...more, sound: { id: s.id, is_public: s.is_public, audio_path: s.audio_path, title: s.title, duration_ms: s.duration_ms, fx: s.fx } } }) };
 }
 function launch(s, solo) {
+  if (!solo) s = tuned(s);
   audio(); if (!solo) atFriends(s, 'play');
   const { here, ready, send } = targets();
   if (here) play(s);
@@ -376,6 +383,7 @@ function mimic(s, from) {
 }
 // Appui long : boucle jusqu'au relâchement. Renvoie de quoi l'arrêter.
 function hold(s, solo) {
+  if (!solo) s = tuned(s);
   audio();
   const sent = solo ? null : atFriends(s, 'down');
   const { here, ready, send } = targets();
@@ -633,7 +641,7 @@ async function atFriends(s, phase) {
   if (!me || !limits().chez || !aimed().length) return false;
   if (!s.is_public) { if (phase !== 'up') toast('Ce son est privé : il ne joue pas chez tes amis.'); return false; }
   try {
-    const missed = check(await db.rpc('launch_aimed', { sound: s.id, phase })).filter(n => !told.has(n));
+    const missed = check(await db.rpc('launch_aimed', { sound: s.id, phase, fx: s.fx || null })).filter(n => !told.has(n));
     if (missed.length) { missed.forEach(n => told.add(n)); toast(`Pas joué chez ${names(missed.map(username => ({ username })))} : sons surprise coupés ou mode Ne pas déranger.`); }
     return true;
   } catch (e) { if (!/lancer_vite/.test(e.message)) toast(explain(e)); return false; }
@@ -659,6 +667,7 @@ function paintAims() {
   box.replaceChildren(
     ...(list.length ? [el('span', {}, 'Tes sons jouent aussi chez ', el('b', {}, list.length > 4 ? `${list.length} amis` : names(list)), '.'),
       el('a', { href: '#/sortie' }, 'Modifier'), el('button', { type: 'button', onclick: async () => { for (const f of aimed()) await aim(f, false, aims.get(f.id).device); } }, 'Arrêter')] : []),
+    ...(me ? partyNotes() : []),
     ...(me && dnd ? [el('span', {}, el('b', {}, 'Ne pas déranger'), ' est activé.'), el('button', { type: 'button', onclick: () => setDnd(false) }, 'Désactiver')] : []));
   box.hidden = !box.childElementCount;
   $('#dnd')?.replaceChildren(dndButton());
@@ -811,7 +820,7 @@ async function loadMe(user) {
   }
   showAccount();
   $('[data-nav=signalements]').hidden = !admin; showPending();
-  connectLine().catch(console.error); loadKeys().catch(console.error);
+  connectLine().catch(console.error); loadKeys().catch(console.error); loadFx().catch(console.error); loadParties().catch(console.error);
 }
 // Le pseudo prend l'effet de la formule, partout où il s'affiche.
 // Le grade admin passe avant la formule : même taille que l'Extra, en rubis.
@@ -958,7 +967,7 @@ function soundCard(s) {
     } catch (e) { star.setAttribute('aria-pressed', !on); toast(explain(e)); }
     busy = false;
   }
-  return el('article', { class: 'card' }, pad,
+  return el('article', { class: 'card' }, pad, fxButton(s),
     el('p', { class: 'who with-time' }, el('span', { class: 'by' }, ...(s.is_public ? [playerLink(s.author)] : ['Privé'])), timeOf(s)),
     el('div', { class: 'acts' },
       el('div', { class: 'votes' }, ...(s.is_public ? voteButtons(s) : [])),
@@ -971,11 +980,12 @@ let sort = 'top', query = '', span = 0, wanted = '', tab = 'tout', run = 0;
 async function render() {
   const mine = ++run, [, page, id] = location.hash.split('/');
   const text = page && $('#page-' + CSS.escape(page));
-  const cur = page === 'liste' || page === 'dossier' ? 'liste' : page === 'signalements' && admin ? page : ['app', 'sortie', 'premium', 'amis', 'podium', 'joueur', 'comptes'].includes(page) ? page : text ? 'texte' : 'accueil';
+  const cur = page === 'liste' || page === 'dossier' ? 'liste' : page === 'signalements' && admin ? page : ['app', 'sortie', 'premium', 'amis', 'podium', 'joueur', 'comptes', 'montage', 'hasard'].includes(page) ? page : text ? 'texte' : 'accueil';
   $$('[data-nav]').forEach(a => a.dataset.nav === cur ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   const stale = () => mine !== run;
   $('#add').hidden = cur !== 'accueil' && cur !== 'joueur';
   if (cur !== 'amis') chatWith = null;
+  mtStop();
   document.body.classList.toggle('mid', cur === 'podium' || cur === 'premium');
   // Ma liste s'affiche seule, sans l'en-tête du site.
   document.body.classList.toggle('solo', cur === 'liste' && !!me);
@@ -986,6 +996,8 @@ async function render() {
     else if (cur === 'accueil') await home(stale);
     else if (cur === 'podium') await podiumPage(stale);
     else if (cur === 'comptes') await accountsPage(stale);
+    else if (cur === 'montage') await montagePage(stale);
+    else if (cur === 'hasard') await partyPage(stale);
     else if (cur === 'joueur') await playerPage(id, stale);
     else if (cur === 'amis') {
       if (me) await friendsPage(id, stale);
@@ -1017,7 +1029,7 @@ async function choosePlan(plan) {
   choosing = true;
   try {
     check(await db.rpc('choose_plan', { p: plan }));
-    me.plan = plan; showAccount(); showPlans(); paintAims(); loadKeys().catch(console.error);
+    me.plan = plan; showAccount(); showPlans(); paintAims(); loadKeys().catch(console.error); loadFx().catch(console.error);
     toast(`Formule ${PLANS[plan].nom} activée.`);
   } catch (e) { toast(explain(e)); }
   choosing = false;
@@ -1077,7 +1089,9 @@ function listTop() {
     el('div', { class: 'picks' },
       el('button', { type: 'button', class: pending ? 'live' : '', 'aria-pressed': String(mine), onclick: go(tab === 'propositions' ? 'propositions' : 'miens') }, 'Mes créations'),
       el('button', { type: 'button', 'aria-pressed': String(tab === 'favoris'), onclick: go('favoris') }, 'Mes favoris'),
-      el('button', { type: 'button', onclick: () => openKeys() }, 'Raccourcis')));
+      el('button', { type: 'button', onclick: () => openKeys() }, 'Raccourcis'),
+      el('button', { type: 'button', onclick: () => { location.hash = '#/montage'; } }, 'Montage'),
+      el('button', { type: 'button', onclick: () => { location.hash = '#/hasard'; } }, 'Mode hasard')));
 }
 const plusPad = (text, onclick, cls = '') => el('button', { class: 'plus ' + cls, type: 'button', onclick }, el('b', { 'aria-hidden': 'true' }, '+'), text);
 async function listPage(stale) {
@@ -1226,7 +1240,7 @@ async function friendsPage(id, stale) {
       if (p.id === me.id) throw new Error('ami_soi');
       if (await askFriend(p)) f.reset();
     });
-    main.replaceChildren(el('div', { class: 'bar' }, el('h1', {}, 'Amis'), el('span', { id: 'dnd' }, dndButton())),
+    main.replaceChildren(el('div', { class: 'bar' }, el('h1', {}, 'Amis'), el('a', { class: 'btn yellow hz-link', href: '#/hasard' }, 'Mode hasard'), el('span', { id: 'dnd' }, dndButton())),
       el('div', { id: 'friends' }, el('section', { class: 'panel' }, form, el('div', { id: 'friend-list' })), el('section', { id: 'chat-box', class: 'panel' })));
   }
   await loadFriends();
@@ -1289,7 +1303,7 @@ async function surprise(f, s) {
     if (await confirmBox('Lancer chez un ami', ['Avec ', el('b', {}, 'Premium'), ' ou ', el('b', {}, 'Extra'), `, le son part directement chez ${f.username}, par surprise.`], 'Voir les formules', 'Plus tard')) location.hash = '#/premium';
     return false;
   }
-  check(await db.rpc('launch_sound', { other: f.id, sound: s.id }));
+  check(await db.rpc('launch_sound', { other: f.id, sound: s.id, fx: tuned(s).fx || null }));
   return true;
 }
 const calm = () => store('sb-calme') === '1';
@@ -1303,12 +1317,12 @@ function rankFor(device) {
   const up = [...all.values()].filter(d => !d.calm && !d.gone);
   return up.sort((a, b) => (b.id === device) - (a.id === device) || b.uses - a.uses || (a.id < b.id ? -1 : 1)).findIndex(d => d.id === DEVICE);
 }
-async function onSurprise({ sender, username, sound, phase = 'play', device }) {
+async function onSurprise({ sender, username, sound, phase = 'play', device, game }) {
   if (!player) return;
   const s = { ...sound, id: 'ami-' + sound.id }, key = sender + sound.id, held = remoteHolds.get(key);
   const end = () => { clearTimeout(remoteHolds.get(key)); remoteHolds.delete(key); finish(s); };
   if (phase === 'up') { if (held) end(); return; }
-  if (calm() || dnd || friends.find(f => f.id === sender)?.muted) return;
+  if (calm() || (dnd && sender !== me?.id) || (!game && friends.find(f => f.id === sender)?.muted)) return;
   const rank = rankFor(device), since = Date.now();
   if (rank < 0) return;
   if (rank) {
@@ -1319,9 +1333,9 @@ async function onSurprise({ sender, username, sound, phase = 'play', device }) {
   play(s, phase === 'down');
   // Sans nouvelle du relâchement, la boucle s'arrête seule.
   if (phase === 'down') { clearTimeout(held); remoteHolds.set(key, setTimeout(end, 10000)); }
-  if (ctx.state !== 'running') { toast(`${username} t'a lancé un son. Clique une fois sur la page pour entendre les prochains.`); return; }
+  if (ctx.state !== 'running') { toast(`${game ? 'Le mode hasard' : username} t'a lancé un son. Clique une fois sur la page pour entendre les prochains.`); return; }
   if (lineUp) line.send({ type: 'broadcast', event: 'pris', payload: { key } });
-  toast(`${username} a lancé « ${sound.title} » chez toi.`, el('button', { type: 'button', onclick: () => { clearTimeout(remoteHolds.get(key)); remoteHolds.delete(key); asked.set(s.id, (asked.get(s.id) || 0) + 1); stop(s.id); $('#toast').classList.remove('on'); } }, 'Couper'));
+  toast(game ? `Mode hasard : « ${sound.title} »` : `${username} a lancé « ${sound.title} » chez toi.`, el('button', { type: 'button', onclick: () => { clearTimeout(remoteHolds.get(key)); remoteHolds.delete(key); asked.set(s.id, (asked.get(s.id) || 0) + 1); stop(s.id); $('#toast').classList.remove('on'); } }, 'Couper'));
 }
 function friendMenu(f) {
   const close = run => async () => { $('#dlg-more').close(); try { await run(); } catch (e) { toast(explain(e)); } };
@@ -1405,6 +1419,7 @@ function browse(buttons, all = false) {
 }
 function pickSound(f) {
   const dlg = $('#dlg-pick');
+  $('#pick-title').textContent = 'Choisir un son';
   $('#pick-body').replaceChildren(...browse(s => [el('button', { class: 'btn red wide', type: 'button', onclick: async e => {
     const b = e.currentTarget; b.disabled = true;
     try { if (await surprise(f, s)) toast(`Son lancé chez ${f.username}.`); } catch (x) { toast(explain(x)); }
